@@ -90,6 +90,7 @@ explicit-preview-rules = true
 [tool.basedpyright]
 include = [
     "packages/contracts/src",
+    "scripts",
     "services/analyzer/src",
     "services/jobs-api/src",
 ]
@@ -144,3 +145,11 @@ name = "Analyzer worker sits above the model adapters"
 type = "layers"
 containers = ["analyzer"]
 layers = ["worker", "models"]
+
+# Read by scripts/check_file_length.py.
+[tool.file-length]
+max-lines = 500
+# The legacy synchronous service is deleted by #12, not checked.
+exclude = ["services/analyzer/app/", "services/analyzer/main.py"]
+# Baseline of files over the limit, as path = reason. It only shrinks: an entry whose file fits fails the check.
+allow = {}
