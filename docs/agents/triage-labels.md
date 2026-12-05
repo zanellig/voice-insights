@@ -29,6 +29,7 @@ Applied alongside the triage role. A ticket carries one service label and any ri
 | `privacy` | Touches Voices, embeddings, identities or retention (ADR-0013, 0015, 0016) |
 | `adr` | Contradicts an ADR or needs a new one before implementation |
 | `optional` | Nice to have; evaluate before committing to it |
+| `design-debt` | A refactor proposal in the `design-review` form; three sightings make it the next refactor to schedule |
 
 Tickets on different service labels can usually run in parallel; tickets on the same one usually touch the same files.
 
