@@ -106,8 +106,6 @@ source_modules = [
     "jobs_api.lifecycle",
 ]
 forbidden_modules = ["celery", "fastapi", "starlette"]
-# Baseline of violations from before this contract. It only shrinks: drop an entry once it is fixed.
-ignore_imports = ["jobs_api.lifecycle -> jobs_api.broker"]
 
 [[tool.importlinter.contracts]]
 name = "Services share code only through contracts"
