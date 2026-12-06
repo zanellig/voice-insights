@@ -7,7 +7,14 @@ license = "MIT"
 dependencies = ["analyzer", "contracts", "jobs-api"]
 
 [dependency-groups]
-dev = ["pytest", "httpx", "basedpyright==1.40.2", "ruff==0.17.4", "celery-types==0.26.0"]
+dev = [
+    "pytest",
+    "httpx",
+    "basedpyright==1.40.2",
+    "ruff==0.17.4",
+    "celery-types==0.26.0",
+    "import-linter==2.17",
+]
 
 [tool.uv.workspace]
 members = ["services/*", "packages/*"]
@@ -40,15 +47,32 @@ src = ["services/*/src", "packages/*/src", "services/*/tests", "packages/*/tests
 [tool.ruff.lint]
 # The legacy synchronous service is deleted by #12, not linted.
 exclude = ["services/analyzer/app/**", "services/analyzer/main.py"]
-# On top of ruff's defaults: commented-out code, complexity, nesting depth, bare type: ignore.
-extend-select = ["ERA", "C901", "PLR1702", "PGH003"]
+# On top of ruff's defaults: commented-out code, complexity, nesting depth, bare type: ignore,
+# function size and arity, unused arguments, and direct environment reads.
+extend-select = [
+    "ERA",
+    "C901",
+    "PLR1702",
+    "PGH003",
+    "PLR0911",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "ARG",
+    "TID251",
+]
 # PLR1702 is a preview rule; only explicitly selected preview rules run.
 preview = true
 explicit-preview-rules = true
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Declare configuration in the service's pydantic-settings module and import it from there."
+"os.getenv".msg = "Declare configuration in the service's pydantic-settings module and import it from there."
+
 [tool.basedpyright]
 include = [
     "packages/contracts/src",
+    "scripts",
     "services/analyzer/src",
     "services/jobs-api/src",
 ]
@@ -58,3 +82,46 @@ pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "strict"
+
+# ADR-0023: transports at the edge of each service, and no service reaching into another.
+[tool.importlinter]
+root_packages = ["analyzer", "contracts", "jobs_api"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Domain modules import no transport framework"
+type = "forbidden"
+# Listed one by one: `analyzer` is the package root, whose `worker` is a transport.
+as_packages = false
+source_modules = [
+    "analyzer",
+    "analyzer.models",
+    "contracts",
+    "jobs_api.db",
+    "jobs_api.db.models",
+    "jobs_api.lifecycle",
+]
+forbidden_modules = ["celery", "fastapi", "starlette"]
+
+[[tool.importlinter.contracts]]
+name = "Services share code only through contracts"
+type = "independence"
+modules = ["analyzer", "jobs_api"]
+
+[[tool.importlinter.contracts]]
+name = "Contracts import no service"
+type = "forbidden"
+source_modules = ["contracts"]
+forbidden_modules = ["analyzer", "jobs_api"]
+
+[[tool.importlinter.contracts]]
+name = "Jobs API transports sit above the lifecycle, which sits above the broker and database"
+type = "layers"
+containers = ["jobs_api"]
+layers = ["http | results", "lifecycle", "broker | db"]
+
+[[tool.importlinter.contracts]]
+name = "Analyzer worker sits above the model adapters"
+type = "layers"
+containers = ["analyzer"]
+layers = ["worker", "models"]
