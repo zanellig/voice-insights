@@ -70,22 +70,8 @@ explicit-preview-rules = true
 "os.getenv".msg = "Read configuration in the service's settings module and import it from there."
 
 [tool.ruff.lint.per-file-ignores]
+# A service's settings module is the one place that reads the environment.
 "**/settings.py" = ["TID251"]
-# Baseline of violations from before these rules. It only shrinks: drop an entry once its file is clean.
-"services/analyzer/src/analyzer/models.py" = ["TID251"]
-"services/analyzer/src/analyzer/worker.py" = ["TID251"]
-"services/jobs-api/src/jobs_api/broker.py" = ["TID251"]
-"services/jobs-api/src/jobs_api/db/__init__.py" = ["TID251"]
-"services/jobs-api/src/jobs_api/lifecycle.py" = ["TID251"]
-"services/analyzer/tests/conftest.py" = ["TID251", "ARG"]
-"services/analyzer/tests/test_models.py" = ["ARG"]
-"services/analyzer/tests/test_real_models.py" = ["TID251"]
-"services/analyzer/tests/test_worker.py" = ["ARG"]
-"services/jobs-api/tests/conftest.py" = ["TID251"]
-"services/jobs-api/tests/test_quota.py" = ["ARG"]
-"services/jobs-api/tests/test_step_failures.py" = ["ARG"]
-"services/jobs-api/tests/test_text_job.py" = ["ARG"]
-"deploy/tests/test_gateway.py" = ["TID251", "ARG"]
 
 [tool.basedpyright]
 include = [
