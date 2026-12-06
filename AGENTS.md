@@ -51,7 +51,7 @@ project will follow, use `grill-architecture`.
 
 ### Checks
 
-CI runs `ruff format --check`, `ruff check`, `lint-imports`, `scripts/check_file_length.py`, `basedpyright` and `pytest`, each through `uv run`; run them before you push. The baselines in `pyproject.toml` (Ruff's `per-file-ignores`, import-linter's `ignore_imports`, `[tool.file-length] allow`) only shrink: fix the code instead of adding an entry, and drop an entry once its file is clean.
+CI's `structure` job runs `ruff format --check`, `ruff check`, `lint-imports` and `scripts/check_file_length.py`; its `test` job runs `basedpyright` and `pytest`. Run each through `uv run` before you push. The checks keep no baseline: fix a violation in the code. An exclusion is only for code the rule is wrong for by design, such as `settings.py` for the environment ban, with its reason beside it.
 
 ## Running models
 
