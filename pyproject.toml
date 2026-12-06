@@ -48,7 +48,7 @@ src = ["services/*/src", "packages/*/src", "services/*/tests", "packages/*/tests
 # The legacy synchronous service is deleted by #12, not linted.
 exclude = ["services/analyzer/app/**", "services/analyzer/main.py"]
 # On top of ruff's defaults: commented-out code, complexity, nesting depth, bare type: ignore,
-# function size and arity, unused arguments, and environment reads outside a settings module.
+# function size and arity, unused arguments, and direct environment reads.
 extend-select = [
     "ERA",
     "C901",
@@ -66,12 +66,8 @@ preview = true
 explicit-preview-rules = true
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"os.environ".msg = "Read configuration in the service's settings module and import it from there."
-"os.getenv".msg = "Read configuration in the service's settings module and import it from there."
-
-[tool.ruff.lint.per-file-ignores]
-# A service's settings module is the one place that reads the environment.
-"**/settings.py" = ["TID251"]
+"os.environ".msg = "Declare configuration in the service's pydantic-settings module and import it from there."
+"os.getenv".msg = "Declare configuration in the service's pydantic-settings module and import it from there."
 
 [tool.basedpyright]
 include = [
