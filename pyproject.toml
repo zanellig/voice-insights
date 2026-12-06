@@ -68,14 +68,6 @@ explicit-preview-rules = true
 "os.getenv".msg = "Declare configuration in the service's pydantic-settings module and import it from there."
 
 [tool.basedpyright]
-include = [
-    "packages/contracts/src",
-    "scripts",
-    "services/analyzer/src",
-    "services/jobs-api/src",
-]
-# The legacy synchronous service is deleted by #12, not typed.
-exclude = ["services/analyzer/app"]
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
