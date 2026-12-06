@@ -51,7 +51,7 @@ project will follow, use `grill-architecture`.
 
 ### Checks
 
-CI's `structure` job runs `ruff format --check`, `ruff check`, `lint-imports` and `scripts/check_file_length.py`; its `test` job runs `basedpyright` and `pytest`. Run each through `uv run` before you push. The checks keep no baseline: fix a violation in the code. When a rule is wrong for one line by design, suppress it on that line (`# noqa: <code>`) with the reason beside it, so a reader sees why.
+CI's `structure` job runs `ruff format --check`, `ruff check`, `lint-imports` and `scripts/check_file_length.py`; its `test` job runs `basedpyright` and `pytest`. Run each through `uv run` before you push. Fix what the checks report. When a line truly needs an exception, suppress it inline at that line with its reason; config only selects rules and names generated, vendored and build files.
 
 ## Running models
 
