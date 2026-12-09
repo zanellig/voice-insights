@@ -1,7 +1,6 @@
 """The gateway in front of the Jobs API, against the compose stack (ADR-0020, ADR-0021)."""
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
@@ -18,16 +17,17 @@ TEXT_JOB = {"texts": ["Adoro!"], "lang": "pt"}
 
 
 @pytest.fixture(scope="session")
-def gateway():
+def gateway(request: pytest.FixtureRequest):
     """APISIX in front of the Jobs API, as compose runs them.
 
     Needs `docker compose -f deploy/compose.yaml --profile gateway up -d --wait --build`. Skips
-    without it, unless REQUIRE_INTEGRATION is set (CI), where a missing gateway is a failure.
+    without it, unless pytest runs with --require-integration (CI), where a missing gateway
+    is a failure.
     """
     try:
         httpx.get(GATEWAY)
     except httpx.TransportError as error:
-        if os.environ.get("REQUIRE_INTEGRATION"):
+        if request.config.getoption("--require-integration"):
             raise
         pytest.skip(
             f"Gateway not reachable, start deploy/compose.yaml --profile gateway: {error}"

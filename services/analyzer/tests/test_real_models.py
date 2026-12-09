@@ -1,21 +1,16 @@
 """Acceptance with real models: `analyze()` gives the legacy `/analyze` labels for fixed texts.
 
-Downloads several GB of weights, so it never runs on the local machine. Run it on Codespaces,
-RunPod or the RTX 3070 machine, alone so no other conftest forces offline mode:
+Downloads several GB of weights, so pytest deselects it by default. Run it on Codespaces,
+RunPod or the RTX 3070 machine, with the offline flags off:
 
-    RUN_REAL_MODELS=1 uv run pytest services/analyzer/tests/test_real_models.py
+    HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 uv run pytest -m real_models         services/analyzer/tests/test_real_models.py
 """
-
-import os
 
 import pytest
 
 from contracts import Analysis, Segment
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("RUN_REAL_MODELS"),
-    reason="downloads model weights; set RUN_REAL_MODELS=1",
-)
+pytestmark = pytest.mark.real_models
 
 TEXTS = {
     "es": [

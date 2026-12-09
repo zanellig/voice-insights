@@ -1,9 +1,3 @@
-import os
-
-# An accidental real model load must fail instead of downloading weights.
-os.environ["HF_HUB_OFFLINE"] = "1"
-os.environ["TRANSFORMERS_OFFLINE"] = "1"
-
 import subprocess
 import sys
 from pathlib import Path
@@ -18,11 +12,11 @@ ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
 
 @pytest.fixture(scope="session")
-def stack():
+def stack(request: pytest.FixtureRequest):
     """The Jobs API, its results consumer and a Spanish Analyzer on real Postgres and Redis.
 
     Needs `docker compose -f deploy/compose.yaml up -d --wait`. Skips without it, unless
-    REQUIRE_INTEGRATION is set (CI), where a missing service is a failure.
+    pytest runs with --require-integration (CI), where a missing service is a failure.
     """
     from analyzer.worker import app as analyzer_app
     from jobs_api import db
@@ -35,7 +29,7 @@ def stack():
             session.connection()
         jobs_app.connection().ensure_connection(max_retries=1)
     except Exception as error:
-        if os.environ.get("REQUIRE_INTEGRATION"):
+        if request.config.getoption("--require-integration"):
             raise
         pytest.skip(
             f"Postgres or Redis not reachable, start deploy/compose.yaml: {error}"
