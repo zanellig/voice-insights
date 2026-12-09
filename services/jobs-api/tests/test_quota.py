@@ -27,7 +27,7 @@ class HeldSentiment:
 @pytest.fixture
 def model(monkeypatch):
     fake = HeldSentiment()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: fake)
+    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang, device: fake)
     yield fake
     fake.finish(100)  # never leave the worker blocked, or it cannot shut down
 

@@ -27,7 +27,7 @@ class FakeSentiment:
 @pytest.fixture
 def model(monkeypatch):
     fake = FakeSentiment()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: fake)
+    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang, device: fake)
     yield fake
     fake.release.set()  # never leave the worker blocked, or it cannot shut down
 

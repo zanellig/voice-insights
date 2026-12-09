@@ -49,11 +49,10 @@ def test_same_labels_as_legacy_analyze(lang, monkeypatch):
     # The legacy service loads models for settings.pysentimiento.LANG, keyed by task alone.
     monkeypatch.setattr(settings.pysentimiento, "LANG", lang)
     monkeypatch.setattr(analyzer_service, "models", {})
-    monkeypatch.setattr("analyzer.models.LANGUAGE", lang)
     texts = TEXTS[lang]
 
     segments, warnings = analyze(
-        [Segment(index=i, text=t) for i, t in enumerate(texts)], ANALYSES, lang
+        [Segment(index=i, text=t) for i, t in enumerate(texts)], ANALYSES, lang, "cpu"
     )
 
     assert warnings == []

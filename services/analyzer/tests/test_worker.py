@@ -57,10 +57,11 @@ class FakeTokens:
 def fakes(monkeypatch):
     sequence = {a: FakeSequence(a) for a in SEQUENCE}
     monkeypatch.setattr(
-        "analyzer.models.load", lambda analysis, lang: sequence[analysis]
+        "analyzer.models.load", lambda analysis, lang, device: sequence[analysis]
     )
     monkeypatch.setattr(
-        "analyzer.models.load_tokens", lambda analysis, lang: FakeTokens(analysis)
+        "analyzer.models.load_tokens",
+        lambda analysis, lang, device: FakeTokens(analysis),
     )
     return sequence
 
@@ -113,7 +114,7 @@ def test_every_analysis_labels_every_segment_in_one_batch(fakes, published):
 
 
 def test_analysis_missing_in_the_language_is_a_warning(fakes, published, monkeypatch):
-    monkeypatch.setattr("analyzer.models.LANGUAGE", "it")
+    monkeypatch.setattr(worker.settings, "lang", "it")
 
     ready = run(
         request("it", [Analysis.SENTIMENT, Analysis.NER, Analysis.POS]), published
@@ -136,11 +137,6 @@ def test_repeated_message_gives_the_same_result(fakes, published):
     assert first == second
 
 
-def test_rejects_segments_in_another_language(fakes):
-    with pytest.raises(ValueError, match="analyses 'es', not 'en'"):
-        analyze([Segment(index=0, text=TEXTS[0])], [Analysis.SENTIMENT], "en")
-
-
 def test_rejects_several_labels_for_a_single_label_analysis(monkeypatch):
     class MultiLabel:
         def predict(self, texts):
@@ -149,10 +145,12 @@ def test_rejects_several_labels_for_a_single_label_analysis(monkeypatch):
                 for _ in texts
             ]
 
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: MultiLabel())
+    monkeypatch.setattr(
+        "analyzer.models.load", lambda analysis, lang, device: MultiLabel()
+    )
 
     with pytest.raises(TypeError, match="several labels"):
-        analyze([Segment(index=0, text="hola")], [Analysis.SENTIMENT], "es")
+        analyze([Segment(index=0, text="hola")], [Analysis.SENTIMENT], "es", "cpu")
 
 
 class Broken:
@@ -182,7 +180,7 @@ def test_publishes_step_failed_after_exhausting_retries(
     monkeypatch, published, countdowns
 ):
     model = Broken()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: model)
+    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang, device: model)
     message = request()
 
     worker.analyze_job.apply(
@@ -213,8 +211,7 @@ def test_publishes_permanent_step_failed_without_retries(
     monkeypatch, published, countdowns, message, error
 ):
     model = Broken()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: model)
-    monkeypatch.setattr("analyzer.models.LANGUAGE", "es")
+    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang, device: model)
 
     worker.analyze_job.apply(args=[message])
 

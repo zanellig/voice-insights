@@ -1,10 +1,8 @@
-"""pysentimiento analyzers keyed by Analysis and language; tests replace `load` with fakes.
+"""pysentimiento analyzers keyed by Analysis, language and device; tests replace `load` with fakes.
 
-Each deployment serves one language (`ANALYZER_LANG`, ADR-0007) and runs its models on
-`ANALYZER_DEVICE`. pysentimiento ships no types; this is the only place it is touched.
+pysentimiento ships no types; this is the only place it is touched.
 """
 
-import os
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -16,8 +14,6 @@ from transformers import BatchEncoding, PreTrainedModel, PreTrainedTokenizerBase
 
 from contracts import Analysis
 
-LANGUAGE = os.environ.get("ANALYZER_LANG", "es")
-DEVICE = torch.device(os.environ.get("ANALYZER_DEVICE", "cpu"))
 BATCH_SIZE = 32  # pysentimiento's own default
 
 
@@ -220,22 +216,24 @@ def supports(analysis: Analysis, lang: str) -> bool:
 
 def _create(analysis: Analysis, lang: str) -> object:
     """Weights download on first use. On a GPU host the analyzer's Trainer briefly places the
-    model on the GPU even when `DEVICE` is the CPU; hide the GPU from CPU deployments."""
+    model on the GPU even when `device` is the CPU; hide the GPU from CPU deployments."""
     from pysentimiento import create_analyzer  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
 
     return create_analyzer(task=analysis.value, lang=lang)  # pyright: ignore[reportUnknownVariableType]
 
 
 @cache
-def load(analysis: Analysis, lang: str) -> Predictor:
-    """A sequence Analysis' model, loaded once per process."""
-    return Sequence(cast(_SequenceAnalyzer, _create(analysis, lang)), DEVICE)
+def load(analysis: Analysis, lang: str, device: str) -> Predictor:
+    """A sequence Analysis' model on the torch `device`, loaded once per process."""
+    return Sequence(
+        cast(_SequenceAnalyzer, _create(analysis, lang)), torch.device(device)
+    )
 
 
 @cache
-def load_tokens(analysis: Analysis, lang: str) -> TokenPredictor:
-    """The NER or POS model, loaded once per process."""
-    return Tokens(cast(_TokenAnalyzer, _create(analysis, lang)), DEVICE)
+def load_tokens(analysis: Analysis, lang: str, device: str) -> TokenPredictor:
+    """The NER or POS model on the torch `device`, loaded once per process."""
+    return Tokens(cast(_TokenAnalyzer, _create(analysis, lang)), torch.device(device))
 
 
 def _preprocess(text: str, **args: Any) -> str:

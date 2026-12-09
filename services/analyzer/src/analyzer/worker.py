@@ -7,13 +7,13 @@ A step that keeps failing, or fails permanently, publishes `StepFailed` instead 
 """
 
 import logging
-import os
 from typing import Any
 
 from celery import Celery, Task
 from pydantic import BaseModel, ValidationError
 
-from analyzer import analyze, models
+from analyzer import analyze
+from analyzer.settings import Settings
 from contracts import AnalysisReady, AnalyzeRequested, Step, StepFailed
 
 STORE_RESULT = "jobs_api.store_result"
@@ -24,9 +24,8 @@ BACKOFF_SECONDS = 2.0  # doubles on each retry
 
 log = logging.getLogger(__name__)
 
-app = Celery(
-    "analyzer", broker=os.environ.get("CELERY_BROKER_URL", "redis://localhost:56379/0")
-)
+settings = Settings()
+app = Celery("analyzer", broker=settings.broker_url)
 app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
@@ -44,7 +43,7 @@ def parse(message: dict[str, Any]) -> AnalyzeRequested:
         request = AnalyzeRequested.model_validate(message)
     except ValidationError as error:
         raise PermanentError("Malformed analysis request") from error
-    if request.language != models.LANGUAGE:
+    if request.language != settings.lang:
         raise PermanentError(
             f"Language '{request.language}' is not served by this Analyzer"
         )
@@ -80,7 +79,7 @@ def analyze_job(self: "Task[..., None]", message: dict[str, Any]) -> None:
     try:
         request = parse(message)
         segments, warnings = analyze(
-            request.segments, request.analyses, request.language
+            request.segments, request.analyses, request.language, settings.device
         )
     except PermanentError as error:
         return publish(failed(message, error, permanent=True))
