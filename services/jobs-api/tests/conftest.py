@@ -25,12 +25,14 @@ def stack():
     REQUIRE_INTEGRATION is set (CI), where a missing service is a failure.
     """
     from analyzer.worker import app as analyzer_app
-    from jobs_api.db import engine
+    from jobs_api import db
     from jobs_api.http import app
     from jobs_api.results import app as jobs_app
+    from jobs_api.settings import Settings
 
     try:
-        engine.connect().close()
+        with db.sessions(Settings().database_url)() as session:
+            session.connection()
         jobs_app.connection().ensure_connection(max_retries=1)
     except Exception as error:
         if os.environ.get("REQUIRE_INTEGRATION"):

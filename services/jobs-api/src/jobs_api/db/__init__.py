@@ -1,13 +1,9 @@
 """Postgres through SQLAlchemy (ADR-0022); the schema comes from the Alembic migrations."""
 
-import os
-
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-engine = create_engine(
-    os.environ.get(
-        "DATABASE_URL", "postgresql+psycopg://jobs:jobs@localhost:55432/jobs"
-    )
-)
-Session = sessionmaker(engine)
+
+def sessions(database_url: str) -> sessionmaker[Session]:
+    """Sessions on the database at `database_url`, sharing one connection pool."""
+    return sessionmaker(create_engine(database_url))

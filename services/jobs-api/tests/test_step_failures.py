@@ -51,7 +51,7 @@ def run_job(client, texts=("Me encanta!",)):
 
 
 def publish_result(message):
-    from jobs_api.broker import app
+    from jobs_api.results import app
 
     app.send_task(
         "jobs_api.store_result", args=[message.model_dump(mode="json")], queue="results"

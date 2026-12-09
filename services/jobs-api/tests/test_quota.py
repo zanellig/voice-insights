@@ -37,10 +37,11 @@ def new_tenant(quota=None):
     name = f"tenant-{uuid4()}"
     if quota is not None:
         # The operator's creation endpoint (#14) does not exist yet.
-        from jobs_api.db import Session
+        from jobs_api import db
         from jobs_api.db.models import Tenant
+        from jobs_api.settings import Settings
 
-        with Session.begin() as session:
+        with db.sessions(Settings().database_url).begin() as session:
             session.add(Tenant(id=name, quota=quota))
     return {"X-Consumer-Username": name}
 

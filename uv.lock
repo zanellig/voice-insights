@@ -1220,6 +1220,7 @@ dependencies = [
     { name = "contracts" },
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings" },
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
@@ -1231,6 +1232,7 @@ requires-dist = [
     { name = "contracts", editable = "packages/contracts" },
     { name = "fastapi" },
     { name = "psycopg", extras = ["binary"] },
+    { name = "pydantic-settings" },
     { name = "sqlalchemy", specifier = ">=2" },
     { name = "uvicorn" },
 ]
