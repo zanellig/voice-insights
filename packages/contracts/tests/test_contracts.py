@@ -13,6 +13,7 @@ from contracts import (
     NerResult,
     PosResult,
     Segment,
+    SegmentAnalyses,
     SequenceResult,
     SpeakerEmbedding,
     Step,
@@ -22,7 +23,7 @@ from contracts import (
     Word,
 )
 
-JOB = {"job_id": uuid4(), "tenant_id": "acme"}
+JOB_ID = uuid4()
 AUDIO_SEGMENT = Segment(
     index=0,
     text="hola che",
@@ -39,9 +40,10 @@ AUDIO_SEGMENT = Segment(
 TEXT_SEGMENT = Segment(index=1, text="me encanta")
 
 MESSAGES = [
-    TranscribeRequested(**JOB, audio_uri="s3://audio/1.wav"),
+    TranscribeRequested(job_id=JOB_ID, tenant_id="acme", audio_uri="s3://audio/1.wav"),
     TranscriptReady(
-        **JOB,
+        job_id=JOB_ID,
+        tenant_id="acme",
         language="es",
         language_probability=0.97,
         segments=[AUDIO_SEGMENT],
@@ -50,17 +52,19 @@ MESSAGES = [
         ],
     ),
     AnalyzeRequested(
-        **JOB,
+        job_id=JOB_ID,
+        tenant_id="acme",
         language="es",
         analyses=[Analysis.SENTIMENT, Analysis.NER, Analysis.POS],
         segments=[AUDIO_SEGMENT, TEXT_SEGMENT],
     ),
     AnalysisReady(
-        **JOB,
+        job_id=JOB_ID,
+        tenant_id="acme",
         segments=[
-            {
-                "index": 0,
-                "results": [
+            SegmentAnalyses(
+                index=0,
+                results=[
                     SequenceResult(
                         analysis=Analysis.SENTIMENT,
                         label="POS",
@@ -87,11 +91,17 @@ MESSAGES = [
                         labels=["INTJ", "INTJ"],
                     ),
                 ],
-            }
+            )
         ],
         warnings=["targeted_sentiment is not available for en"],
     ),
-    StepFailed(**JOB, step=Step.TRANSCRIBE, error="corrupt audio", permanent=True),
+    StepFailed(
+        job_id=JOB_ID,
+        tenant_id="acme",
+        step=Step.TRANSCRIBE,
+        error="corrupt audio",
+        permanent=True,
+    ),
 ]
 
 
@@ -100,7 +110,7 @@ def test_message_round_trips_through_json(message: BaseModel):
     assert type(message).model_validate_json(message.model_dump_json()) == message
 
 
-MALFORMED = [
+MALFORMED: list[tuple[type[BaseModel], dict[str, object]]] = [
     (TranscribeRequested, {"audio_uri": "s3://a", "extra": 1}),
     (TranscribeRequested, {"audio_uri": "s3://a", "step": "analyze"}),
     (TranscriptReady, {"language": "es", "language_probability": 1.5, "segments": []}),
@@ -142,7 +152,9 @@ MALFORMED = [
 @pytest.mark.parametrize(
     "model, payload", MALFORMED, ids=lambda x: getattr(x, "__name__", "")
 )
-def test_message_rejects_malformed_payload(model: type[BaseModel], payload: dict):
+def test_message_rejects_malformed_payload(
+    model: type[BaseModel], payload: dict[str, object]
+):
     with pytest.raises(ValidationError):
         model.model_validate({"job_id": str(uuid4()), "tenant_id": "acme", **payload})
 

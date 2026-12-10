@@ -1,48 +1,70 @@
 """Seam 2: given an `AnalyzeRequested`, the worker publishes `AnalysisReady` or `StepFailed`."""
 
-from types import SimpleNamespace
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from analyzer import analyze, worker
-from contracts import Analysis, AnalysisReady, AnalyzeRequested, Segment, StepFailed
+from analyzer import analyze, models, worker
+from analyzer.models import Prediction, Predictor, TokenPrediction, TokenPredictor
+from contracts import (
+    Analysis,
+    AnalysisReady,
+    AnalyzeRequested,
+    MultiLabelResult,
+    NerResult,
+    PosResult,
+    Segment,
+    SequenceResult,
+    StepFailed,
+)
 
 TEXTS = ["Me encanta!", "Pésimo servicio.", "Pablo vive en Madrid."]
-SEQUENCE = {
+SEQUENCE: dict[Analysis, list[str] | list[list[str]]] = {
     Analysis.SENTIMENT: ["POS", "NEG", "NEU"],
     Analysis.EMOTION: ["joy", "anger", "others"],
     Analysis.IRONY: ["not ironic", "ironic", "not ironic"],
     Analysis.HATE_SPEECH: [[], ["aggressive"], []],
 }
 
+Message = dict[str, Any]
+Published = list[tuple[str, list[Message]]]
+
+
+@dataclass
+class TokenLabels:
+    tokens: list[str]
+    labels: list[str]
+    entities: list[dict[str, Any]] | None
+
 
 class FakeSequence:
-    def __init__(self, analysis):
+    def __init__(self, analysis: Analysis):
         self.analysis = analysis
-        self.calls = []
+        self.calls: list[list[str]] = []
 
-    def predict(self, texts):
+    def predict(self, texts: list[str]) -> list[Prediction]:
         self.calls.append(texts)
         labels = SEQUENCE[self.analysis]
         return [
-            SimpleNamespace(output=labels[TEXTS.index(t)], probas={"x": 0.5})
-            for t in texts
+            Prediction(output=labels[TEXTS.index(t)], probas={"x": 0.5}) for t in texts
         ]
 
 
 class FakeTokens:
-    def __init__(self, analysis):
+    def __init__(self, analysis: Analysis):
         self.analysis = analysis
 
-    def predict(self, texts):
-        out = []
+    def predict(self, texts: list[str]) -> list[TokenPrediction]:
+        out: list[TokenPrediction] = []
         for text in texts:
             tokens = text.split()
             entities = [{"type": "LOC", "text": "Madrid.", "start": 14, "end": 21}]
             ner = self.analysis is Analysis.NER and "Madrid." in tokens
             out.append(
-                SimpleNamespace(
+                TokenLabels(
                     tokens=tokens,
                     labels=[("B-LOC" if t == "Madrid." else "O") for t in tokens],
                     entities=entities
@@ -53,45 +75,60 @@ class FakeTokens:
         return out
 
 
+def serve(
+    monkeypatch: pytest.MonkeyPatch, model: Callable[[Analysis], Predictor]
+) -> None:
+    """Make `model` the Analyzer's sequence model for every language and device."""
+
+    def load(analysis: Analysis, *_: object) -> Predictor:
+        return model(analysis)
+
+    monkeypatch.setattr(models, "load", load)
+
+
 @pytest.fixture
-def fakes(monkeypatch):
+def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[Analysis, FakeSequence]:
     sequence = {a: FakeSequence(a) for a in SEQUENCE}
-    monkeypatch.setattr(
-        "analyzer.models.load", lambda analysis, lang: sequence[analysis]
-    )
-    monkeypatch.setattr(
-        "analyzer.models.load_tokens", lambda analysis, lang: FakeTokens(analysis)
-    )
+
+    def load_tokens(analysis: Analysis, *_: object) -> TokenPredictor:
+        return FakeTokens(analysis)
+
+    serve(monkeypatch, sequence.__getitem__)
+    monkeypatch.setattr(models, "load_tokens", load_tokens)
     return sequence
 
 
 @pytest.fixture
-def published(monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        worker.app, "send_task", lambda name, args: sent.append((name, args))
-    )
+def published(monkeypatch: pytest.MonkeyPatch) -> Published:
+    sent: Published = []
+
+    def send_task(name: str, args: list[Message]) -> None:
+        sent.append((name, args))
+
+    monkeypatch.setattr(worker.app, "send_task", send_task)
     return sent
 
 
-def request(language="es", analyses=tuple(Analysis)):
+def request(language: str = "es", analyses: list[Analysis] | None = None) -> Message:
     return AnalyzeRequested(
         job_id=uuid4(),
         tenant_id="acme",
         language=language,
-        analyses=list(analyses),
+        analyses=list(Analysis) if analyses is None else analyses,
         segments=[Segment(index=i, text=t) for i, t in enumerate(TEXTS)],
     ).model_dump(mode="json")
 
 
-def run(message, published):
+def run(message: Message, published: Published) -> AnalysisReady:
     worker.analyze_job(message)
     [(name, [ready])] = published[-1:]
     assert name == "jobs_api.store_result"
     return AnalysisReady.model_validate(ready)
 
 
-def test_every_analysis_labels_every_segment_in_one_batch(fakes, published):
+def test_every_analysis_labels_every_segment_in_one_batch(
+    fakes: dict[Analysis, FakeSequence], published: Published
+):
     message = request()
 
     ready = run(message, published)
@@ -99,21 +136,31 @@ def test_every_analysis_labels_every_segment_in_one_batch(fakes, published):
     assert str(ready.job_id) == message["job_id"]
     by_segment = [{r.analysis: r for r in s.results} for s in ready.segments]
     for i, results in enumerate(by_segment):
-        assert results[Analysis.SENTIMENT].label == SEQUENCE[Analysis.SENTIMENT][i]
-        assert results[Analysis.EMOTION].label == SEQUENCE[Analysis.EMOTION][i]
-        assert results[Analysis.IRONY].label == SEQUENCE[Analysis.IRONY][i]
-        assert results[Analysis.HATE_SPEECH].labels == SEQUENCE[Analysis.HATE_SPEECH][i]
-        assert results[Analysis.POS].tokens == TEXTS[i].split()
-    assert [e.type for e in by_segment[2][Analysis.NER].entities] == ["LOC"]
-    assert by_segment[2][Analysis.NER].labels == ["O", "O", "O", "B-LOC"]
+        for analysis in (Analysis.SENTIMENT, Analysis.EMOTION, Analysis.IRONY):
+            result = results[analysis]
+            assert isinstance(result, SequenceResult), result
+            assert result.label == SEQUENCE[analysis][i]
+        hate_speech = results[Analysis.HATE_SPEECH]
+        assert isinstance(hate_speech, MultiLabelResult), hate_speech
+        assert hate_speech.labels == SEQUENCE[Analysis.HATE_SPEECH][i]
+        pos = results[Analysis.POS]
+        assert isinstance(pos, PosResult), pos
+        assert pos.tokens == TEXTS[i].split()
+    ner = by_segment[2][Analysis.NER]
+    assert isinstance(ner, NerResult), ner
+    assert [e.type for e in ner.entities] == ["LOC"]
+    assert ner.labels == ["O", "O", "O", "B-LOC"]
     assert all(model.calls == [TEXTS] for model in fakes.values())
     assert ready.warnings == [
         "Analysis 'targeted_sentiment' needs a target, which Jobs do not carry; skipped"
     ]
 
 
-def test_analysis_missing_in_the_language_is_a_warning(fakes, published, monkeypatch):
-    monkeypatch.setattr("analyzer.models.LANGUAGE", "it")
+@pytest.mark.usefixtures("fakes")
+def test_analysis_missing_in_the_language_is_a_warning(
+    published: Published, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(worker.settings, "lang", "it")
 
     ready = run(
         request("it", [Analysis.SENTIMENT, Analysis.NER, Analysis.POS]), published
@@ -128,7 +175,8 @@ def test_analysis_missing_in_the_language_is_a_warning(fakes, published, monkeyp
     ]
 
 
-def test_repeated_message_gives_the_same_result(fakes, published):
+@pytest.mark.usefixtures("fakes")
+def test_repeated_message_gives_the_same_result(published: Published):
     message = request()
 
     first, second = run(message, published), run(message, published)
@@ -136,41 +184,37 @@ def test_repeated_message_gives_the_same_result(fakes, published):
     assert first == second
 
 
-def test_rejects_segments_in_another_language(fakes):
-    with pytest.raises(ValueError, match="analyses 'es', not 'en'"):
-        analyze([Segment(index=0, text=TEXTS[0])], [Analysis.SENTIMENT], "en")
-
-
-def test_rejects_several_labels_for_a_single_label_analysis(monkeypatch):
+def test_rejects_several_labels_for_a_single_label_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+):
     class MultiLabel:
-        def predict(self, texts):
+        def predict(self, texts: list[str]) -> list[Prediction]:
             return [
-                SimpleNamespace(output=["hateful"], probas={"hateful": 1.0})
-                for _ in texts
+                Prediction(output=["hateful"], probas={"hateful": 1.0}) for _ in texts
             ]
 
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: MultiLabel())
+    serve(monkeypatch, lambda _: MultiLabel())
 
     with pytest.raises(TypeError, match="several labels"):
-        analyze([Segment(index=0, text="hola")], [Analysis.SENTIMENT], "es")
+        analyze([Segment(index=0, text="hola")], [Analysis.SENTIMENT], "es", "cpu")
 
 
 class Broken:
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls = 0
 
-    def predict(self, texts):
+    def predict(self, texts: list[str]) -> list[Prediction]:
         self.calls += 1
-        raise ConnectionError("model server unreachable")
+        raise ConnectionError(f"model server unreachable for {len(texts)} texts")
 
 
 @pytest.fixture
-def countdowns(monkeypatch):
+def countdowns(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """The countdown of every retry; eager execution runs them at once, ignoring it."""
-    seen = []
+    seen: list[float] = []
     retry = worker.analyze_job.retry
 
-    def spy(**options):
+    def spy(**options: Any) -> Any:
         seen.append(options["countdown"])
         return retry(**options)
 
@@ -179,15 +223,14 @@ def countdowns(monkeypatch):
 
 
 def test_publishes_step_failed_after_exhausting_retries(
-    monkeypatch, published, countdowns
+    monkeypatch: pytest.MonkeyPatch, published: Published, countdowns: list[float]
 ):
     model = Broken()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: model)
+    serve(monkeypatch, lambda _: model)
     message = request()
 
-    worker.analyze_job.apply(
-        args=[message]
-    )  # eager: retries run inline, without the backoff
+    # Eager: retries run inline, without the backoff.
+    worker.analyze_job.apply(args=(message,))
 
     assert model.calls == 1 + worker.MAX_RETRIES
     assert countdowns == [2.0, 4.0, 8.0]  # BACKOFF_SECONDS, doubling
@@ -210,13 +253,16 @@ def test_publishes_step_failed_after_exhausting_retries(
     ],
 )
 def test_publishes_permanent_step_failed_without_retries(
-    monkeypatch, published, countdowns, message, error
+    monkeypatch: pytest.MonkeyPatch,
+    published: Published,
+    countdowns: list[float],
+    message: Message,
+    error: str,
 ):
     model = Broken()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: model)
-    monkeypatch.setattr("analyzer.models.LANGUAGE", "es")
+    serve(monkeypatch, lambda _: model)
 
-    worker.analyze_job.apply(args=[message])
+    worker.analyze_job.apply(args=(message,))
 
     assert (model.calls, countdowns) == (0, [])
     [(_, [failure])] = published
@@ -226,12 +272,14 @@ def test_publishes_permanent_step_failed_without_retries(
 
 
 @pytest.mark.parametrize("tenant_id", [None, 42])
-def test_fails_a_job_whose_tenant_id_is_missing_or_invalid(published, tenant_id):
+def test_fails_a_job_whose_tenant_id_is_missing_or_invalid(
+    published: Published, tenant_id: int | None
+):
     message = {k: v for k, v in request().items() if k != "tenant_id"}
     if tenant_id is not None:
         message["tenant_id"] = tenant_id
 
-    worker.analyze_job.apply(args=[message])
+    worker.analyze_job.apply(args=(message,))
 
     [(_, [failure])] = published
     assert StepFailed.model_validate(failure).model_dump(mode="json") == {

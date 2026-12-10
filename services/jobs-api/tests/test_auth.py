@@ -11,7 +11,7 @@ from jobs_api.http import app
 @pytest.mark.parametrize(
     "method, path", [("post", "/jobs"), ("get", f"/jobs/{uuid4()}")]
 )
-def test_rejects_requests_without_tenant(method, path):
+def test_rejects_requests_without_tenant(method: str, path: str):
     response = TestClient(app).request(
         method, path, json={"texts": ["hola"], "lang": "es"}
     )

@@ -1,74 +1,81 @@
-"""Acceptance with real models: `analyze()` gives the legacy `/analyze` labels for fixed texts.
+"""Acceptance with real models: `analyze()` gives the labels the legacy `/analyze` service
+gave for fixed texts, recorded in `legacy_labels.json` before that service was deleted (#12).
 
-Downloads several GB of weights, so it never runs on the local machine. Run it on Codespaces,
-RunPod or the RTX 3070 machine, alone so no other conftest forces offline mode:
+Downloads several GB of weights, so pytest deselects it by default. Run it on Codespaces,
+RunPod or the RTX 3070 machine, with the offline flags off:
 
-    RUN_REAL_MODELS=1 uv run pytest services/analyzer/tests/test_real_models.py
+    HF_HUB_OFFLINE=0 TRANSFORMERS_OFFLINE=0 uv run pytest -m real_models \
+        services/analyzer/tests/test_real_models.py
 """
 
-import os
+import json
+from pathlib import Path
 
 import pytest
+from pydantic import BaseModel, TypeAdapter
 
-from contracts import Analysis, Segment
-
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("RUN_REAL_MODELS"),
-    reason="downloads model weights; set RUN_REAL_MODELS=1",
+from analyzer import analyze
+from contracts import (
+    Analysis,
+    Entity,
+    MultiLabelResult,
+    NerResult,
+    PosResult,
+    Segment,
+    SequenceResult,
 )
 
-TEXTS = {
-    "es": [
-        "Me encanta este producto, es increíble!",
-        "Odio esperar tanto, pésimo servicio.",
-        "El paquete llegó el martes.",
-        "Pablo vive en Madrid y trabaja en el Banco Santander.",
-        "Qué bueno, otra vez se cortó la luz.",
-    ],
-    "en": [
-        "I love this product, it is amazing!",
-        "I hate waiting so long, terrible service.",
-        "The package arrived on Tuesday.",
-        "Barack Obama visited Paris with Michelle.",
-        "Great, the power went out again.",
-    ],
-}
+pytestmark = pytest.mark.real_models
+
+
+class LegacyLabels(BaseModel):
+    """What the legacy service returned for one text."""
+
+    text: str
+    sentiment: str
+    emotion: str
+    irony: str
+    hate_speech: list[str]
+    pos: list[str]
+    ner: list[str]
+    entities: list[Entity]
+
+
+LEGACY = TypeAdapter(dict[str, list[LegacyLabels]]).validate_python(
+    json.loads((Path(__file__).parent / "legacy_labels.json").read_text("utf-8"))
+)
 # targeted_sentiment needs a target that Jobs do not carry, so analyze() skips it.
 ANALYSES = [a for a in Analysis if a is not Analysis.TARGETED_SENTIMENT]
 
 
-@pytest.mark.parametrize("lang", list(TEXTS))
-def test_same_labels_as_legacy_analyze(lang, monkeypatch):
-    from app.core.config import settings
-    from app.helpers.analysis import _run_analysis
-    from app.models.schemas import ConfigInput
-    from app.services.analyzer import analyzer_service
-
-    from analyzer import analyze
-
-    # The legacy service loads models for settings.pysentimiento.LANG, keyed by task alone.
-    monkeypatch.setattr(settings.pysentimiento, "LANG", lang)
-    monkeypatch.setattr(analyzer_service, "models", {})
-    monkeypatch.setattr("analyzer.models.LANGUAGE", lang)
-    texts = TEXTS[lang]
+@pytest.mark.parametrize("lang", list(LEGACY))
+def test_same_labels_as_legacy_analyze(lang: str):
+    legacy = LEGACY[lang]
 
     segments, warnings = analyze(
-        [Segment(index=i, text=t) for i, t in enumerate(texts)], ANALYSES, lang
+        [Segment(index=i, text=row.text) for i, row in enumerate(legacy)],
+        ANALYSES,
+        lang,
+        "cpu",
     )
 
     assert warnings == []
-    config = ConfigInput(lang=lang, **{a.value: True for a in ANALYSES})
-    for text, segment in zip(texts, segments, strict=True):
-        legacy = _run_analysis(text, config)
+    for row, segment in zip(legacy, segments, strict=True):
         ours = {r.analysis: r for r in segment.results}
-        for analysis in (Analysis.SENTIMENT, Analysis.EMOTION, Analysis.IRONY):
-            assert ours[analysis].label == legacy[analysis.value]["label"], (
-                text,
-                analysis,
-            )
-        assert ours[Analysis.HATE_SPEECH].labels == legacy["hate_speech"]["label"], text
-        assert ours[Analysis.POS].labels == legacy["pos"]["labels"], text
-        assert ours[Analysis.NER].labels == legacy["ner"]["labels"], text
-        assert [e.model_dump() for e in ours[Analysis.NER].entities] == legacy["ner"][
-            "entities"
-        ]
+        for analysis, label in (
+            (Analysis.SENTIMENT, row.sentiment),
+            (Analysis.EMOTION, row.emotion),
+            (Analysis.IRONY, row.irony),
+        ):
+            result = ours[analysis]
+            assert isinstance(result, SequenceResult), result
+            assert result.label == label, (row.text, analysis)
+        hate_speech = ours[Analysis.HATE_SPEECH]
+        assert isinstance(hate_speech, MultiLabelResult), hate_speech
+        assert hate_speech.labels == row.hate_speech, row.text
+        pos = ours[Analysis.POS]
+        assert isinstance(pos, PosResult), pos
+        assert pos.labels == row.pos, row.text
+        ner = ours[Analysis.NER]
+        assert isinstance(ner, NerResult), ner
+        assert (ner.labels, ner.entities) == (row.ner, row.entities), row.text

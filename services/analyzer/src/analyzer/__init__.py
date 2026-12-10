@@ -15,11 +15,12 @@ from contracts import (
 
 
 def analyze(
-    segments: list[Segment], analyses: list[Analysis], lang: str
+    segments: list[Segment], analyses: list[Analysis], lang: str, device: str
 ) -> tuple[list[SegmentAnalyses], list[str]]:
-    """Return the results per Segment and the warnings for Analyses that were skipped."""
-    if lang != models.LANGUAGE:
-        raise ValueError(f"This deployment analyses '{models.LANGUAGE}', not '{lang}'")
+    """Return the results per Segment and the warnings for Analyses that were skipped.
+
+    `lang`'s models run on the torch `device`, such as `cpu` or `cuda:0`.
+    """
     results: dict[int, list[AnalysisResult]] = {
         segment.index: [] for segment in segments
     }
@@ -39,13 +40,15 @@ def analyze(
             )
             continue
         for segment, result in zip(
-            segments, _label(analysis, texts, lang), strict=True
+            segments, _label(analysis, texts, lang, device), strict=True
         ):
             results[segment.index].append(result)
     return [SegmentAnalyses(index=i, results=r) for i, r in results.items()], warnings
 
 
-def _label(analysis: Analysis, texts: list[str], lang: str) -> list[AnalysisResult]:
+def _label(
+    analysis: Analysis, texts: list[str], lang: str, device: str
+) -> list[AnalysisResult]:
     """One result per text, in the contract shape of the Analysis."""
     match analysis:
         case Analysis.NER:
@@ -56,16 +59,16 @@ def _label(analysis: Analysis, texts: list[str], lang: str) -> list[AnalysisResu
                     labels=p.labels,
                     entities=[Entity.model_validate(e) for e in p.entities or []],
                 )
-                for p in models.load_tokens(analysis, lang).predict(texts)
+                for p in models.load_tokens(analysis, lang, device).predict(texts)
             ]
         case Analysis.POS:
             return [
                 PosResult(analysis=analysis, tokens=p.tokens, labels=p.labels)
-                for p in models.load_tokens(analysis, lang).predict(texts)
+                for p in models.load_tokens(analysis, lang, device).predict(texts)
             ]
         case Analysis.HATE_SPEECH:
             results: list[AnalysisResult] = []
-            for p in models.load(analysis, lang).predict(texts):
+            for p in models.load(analysis, lang, device).predict(texts):
                 if not isinstance(p.output, list):
                     raise TypeError(f"{analysis} returned a single label: {p.output}")
                 results.append(
@@ -76,7 +79,7 @@ def _label(analysis: Analysis, texts: list[str], lang: str) -> list[AnalysisResu
             return results
         case _:
             results = []
-            for p in models.load(analysis, lang).predict(texts):
+            for p in models.load(analysis, lang, device).predict(texts):
                 if not isinstance(p.output, str):
                     raise TypeError(f"{analysis} returned several labels: {p.output}")
                 results.append(

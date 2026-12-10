@@ -1,97 +1,55 @@
 """Seam 1: a text Job end to end in compose, with a fake Spanish sentiment model."""
 
-import threading
-import time
-from types import SimpleNamespace
+from collections.abc import Callable
 
 import pytest
 
+from contracts import Analysis
+from jobs_api.lifecycle import JobView
+
+from .support import FakeSentiment, TenantClient, label
+
 LABELS = {"Me encanta!": "POS", "Pésimo servicio.": "NEG", "Llegó el martes.": "NEU"}
 
-
-class FakeSentiment:
-    """Holds every batch until `release` is set, so the test can see the Job still analyzing."""
-
-    def __init__(self):
-        self.calls = []
-        self.release = threading.Event()
-
-    def predict(self, texts):
-        self.calls.append(texts)
-        assert self.release.wait(10)
-        return [
-            SimpleNamespace(output=LABELS[t], probas={LABELS[t]: 0.9}) for t in texts
-        ]
+Tenants = Callable[[str], TenantClient]
 
 
-@pytest.fixture
-def model(monkeypatch):
-    fake = FakeSentiment()
-    monkeypatch.setattr("analyzer.models.load", lambda analysis, lang: fake)
-    yield fake
-    fake.release.set()  # never leave the worker blocked, or it cannot shut down
+def done(job: JobView) -> bool:
+    return job.state == "done"
 
 
-def wait_for_done(client, url, headers):
-    for _ in range(100):
-        job = client.get(url, headers=headers).json()
-        if job["state"] == "done":
-            return job
-        time.sleep(0.1)
-    raise AssertionError(f"Job never finished: {job}")
+def test_text_job_end_to_end(tenant: Tenants, model: FakeSentiment):
+    acme = tenant("acme")
+    model.labels = LABELS
+    model.hold()
 
+    created = acme.create(list(LABELS))
 
-def test_text_job_end_to_end(stack, model):
-    acme = {"X-Consumer-Username": "acme"}
-    response = stack.post(
-        "/jobs", json={"texts": list(LABELS), "lang": "es"}, headers=acme
-    )
-    assert response.status_code == 202
-    url = f"/jobs/{response.json()['job_id']}"
-
-    assert stack.get(url, headers=acme).json()["state"] == "analyzing"
-    model.release.set()
-    job = wait_for_done(stack, url, acme)
-
-    labels = [
-        [r["label"] for r in s["results"] if r["analysis"] == "sentiment"]
-        for s in job["segments"]
-    ]
-    assert labels == [["POS"], ["NEG"], ["NEU"]]
+    assert acme.read(created.job_id).state == "analyzing"
+    model.release()
+    job = acme.wait(created.job_id, done, "to be done")
+    assert [label(job, i) for i in range(3)] == ["POS", "NEG", "NEU"]
     # One AnalyzeRequested per Job: the Analyzer saw every Segment in a single batch.
     assert model.calls == [list(LABELS)]
 
 
-def test_tenant_cannot_read_another_tenants_job(stack, model):
-    model.release.set()
-    acme, globex = {"X-Consumer-Username": "acme"}, {"X-Consumer-Username": "globex"}
-    response = stack.post(
-        "/jobs", json={"texts": ["Me encanta!"], "lang": "es"}, headers=acme
-    )
-    url = f"/jobs/{response.json()['job_id']}"
+@pytest.mark.usefixtures("model")
+def test_tenant_cannot_read_another_tenants_job(tenant: Tenants):
+    acme = tenant("acme")
+    created = acme.create()
 
-    wait_for_done(stack, url, acme)
+    acme.wait(created.job_id, done, "to be done")
 
-    assert stack.get(url, headers=globex).status_code == 404
+    assert tenant("globex").get(created.job_id).status_code == 404
 
 
-def test_job_runs_the_analyses_it_asks_for(stack, model):
-    model.release.set()
-    acme = {"X-Consumer-Username": "acme"}
-    body = {
-        "texts": ["Me encanta!"],
-        "lang": "es",
-        "analyses": ["sentiment", "emotion"],
-    }
-    response = stack.post("/jobs", json=body, headers=acme)
+@pytest.mark.usefixtures("model")
+def test_job_runs_the_analyses_it_asks_for(tenant: Tenants):
+    acme = tenant("acme")
+    analyses = [Analysis.SENTIMENT, Analysis.EMOTION]
 
-    job = wait_for_done(stack, f"/jobs/{response.json()['job_id']}", acme)
+    created = acme.create(analyses=analyses)
 
-    assert [r["analysis"] for r in job["segments"][0]["results"]] == [
-        "sentiment",
-        "emotion",
-    ]
-    assert (
-        stack.post("/jobs", json={**body, "analyses": []}, headers=acme).status_code
-        == 422
-    )
+    job = acme.wait(created.job_id, done, "to be done")
+    assert [r.analysis for r in job.segments[0].results] == analyses
+    assert acme.post(["Me encanta!"], analyses=[]).status_code == 422
