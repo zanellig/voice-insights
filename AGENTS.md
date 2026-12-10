@@ -1,6 +1,6 @@
 # AGENTS.md
 
-pysentimiento service being migrated into a monorepo audio pipeline: Jobs API, Transcriber (WhisperX) and Analyzer (pysentimiento). `services/analyzer/app/` is the legacy synchronous service until phase 3 of the migration plan replaces it.
+Monorepo audio pipeline: Jobs API, Transcriber (WhisperX) and Analyzer (pysentimiento).
 
 ## Before you change anything
 
@@ -20,9 +20,8 @@ or error, or that touches more than one module, write a design note, and
 repeat it in the PR body:
 
 - **Home**: the module that owns the knowledge you are changing (the service
-  package and module ADR-0023 assigns; the legacy `services/analyzer/app/`
-  takes no new code), and the decision it hides. Extend it before you create
-  another.
+  package and module ADR-0023 assigns), and the decision it hides. Extend it
+  before you create another.
 - **Reuse**: what already does part of the job, by file and symbol, or what
   you searched for.
 - **Interface**: what callers must learn after the change. Prefer the version
@@ -56,11 +55,6 @@ CI's `structure` job runs `ruff format --check`, `ruff check`, `lint-imports` an
 ## Running models
 
 Model weights (several GB) download on first load. Run anything that loads real models on Codespaces, RunPod or the RTX 3070 machine; locally, test with fake models.
-
-## Gotchas in `services/analyzer/app/`
-
-- `create_analyzer` has no `device` parameter: it is ignored for sequence tasks and raises `TypeError` for `ner`/`pos`. Device placement belongs to the Analyzer worker (plan, phase 2).
-- The request's `config.lang` does not choose the model: models load with `settings.pysentimiento.LANG`, keyed by task alone.
 
 ## Conventions
 

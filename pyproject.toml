@@ -38,8 +38,6 @@ testpaths = [
     "packages/contracts/tests",
     "deploy/tests",
 ]
-# main.py sits beside app/ and is not part of the installed package
-pythonpath = ["services/analyzer"]
 # Real-model tests download several GB of weights; run them with `-m real_models`.
 markers = ["real_models: loads real models, downloading their weights"]
 addopts = ["-m", "not real_models"]

@@ -1,0 +1,326 @@
+{
+  "es": [
+    {
+      "text": "Me encanta este producto, es increíble!",
+      "sentiment": "POS",
+      "emotion": "joy",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "PROPN",
+        "VERB",
+        "DET",
+        "NOUN",
+        "PUNCT",
+        "VERB",
+        "ADJ",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    },
+    {
+      "text": "Odio esperar tanto, pésimo servicio.",
+      "sentiment": "NEG",
+      "emotion": "anger",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "PROPN",
+        "VERB",
+        "ADV",
+        "PUNCT",
+        "ADJ",
+        "NOUN",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    },
+    {
+      "text": "El paquete llegó el martes.",
+      "sentiment": "NEU",
+      "emotion": "others",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "DET",
+        "NOUN",
+        "VERB",
+        "DET",
+        "NOUN",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    },
+    {
+      "text": "Pablo vive en Madrid y trabaja en el Banco Santander.",
+      "sentiment": "NEU",
+      "emotion": "others",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "PROPN",
+        "VERB",
+        "ADP",
+        "PROPN",
+        "CONJ",
+        "VERB",
+        "ADP",
+        "DET",
+        "PROPN",
+        "PROPN",
+        "PUNCT"
+      ],
+      "ner": [
+        "B-PER",
+        "O",
+        "O",
+        "B-LOC",
+        "O",
+        "O",
+        "O",
+        "O",
+        "B-ORG",
+        "I-ORG",
+        "O"
+      ],
+      "entities": [
+        {
+          "type": "PER",
+          "text": "Pablo",
+          "start": 0,
+          "end": 5
+        },
+        {
+          "type": "LOC",
+          "text": "Madrid",
+          "start": 14,
+          "end": 20
+        },
+        {
+          "type": "ORG",
+          "text": "Banco Santander",
+          "start": 37,
+          "end": 52
+        }
+      ]
+    },
+    {
+      "text": "Qué bueno, otra vez se cortó la luz.",
+      "sentiment": "NEG",
+      "emotion": "others",
+      "irony": "ironic",
+      "hate_speech": [],
+      "pos": [
+        "ADV",
+        "INTJ",
+        "PUNCT",
+        "DET",
+        "NOUN",
+        "PRON",
+        "VERB",
+        "DET",
+        "NOUN",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    }
+  ],
+  "en": [
+    {
+      "text": "I love this product, it is amazing!",
+      "sentiment": "POS",
+      "emotion": "joy",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "PRON",
+        "VERB",
+        "DET",
+        "NOUN",
+        "PUNCT",
+        "PRON",
+        "VERB",
+        "ADJ",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    },
+    {
+      "text": "I hate waiting so long, terrible service.",
+      "sentiment": "NEG",
+      "emotion": "sadness",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "PRON",
+        "VERB",
+        "VERB",
+        "ADV",
+        "ADJ",
+        "PUNCT",
+        "ADJ",
+        "NOUN",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    },
+    {
+      "text": "The package arrived on Tuesday.",
+      "sentiment": "NEU",
+      "emotion": "others",
+      "irony": "not ironic",
+      "hate_speech": [],
+      "pos": [
+        "DET",
+        "NOUN",
+        "VERB",
+        "ADP",
+        "PROPN",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    },
+    {
+      "text": "Barack Obama visited Paris with Michelle.",
+      "sentiment": "NEU",
+      "emotion": "others",
+      "irony": "ironic",
+      "hate_speech": [],
+      "pos": [
+        "PROPN",
+        "PROPN",
+        "VERB",
+        "PROPN",
+        "ADP",
+        "PROPN",
+        "PUNCT"
+      ],
+      "ner": [
+        "B-PER",
+        "I-PER",
+        "O",
+        "B-LOC",
+        "O",
+        "B-PER",
+        "O"
+      ],
+      "entities": [
+        {
+          "type": "PER",
+          "text": "Barack Obama",
+          "start": 0,
+          "end": 12
+        },
+        {
+          "type": "LOC",
+          "text": "Paris",
+          "start": 21,
+          "end": 26
+        },
+        {
+          "type": "PER",
+          "text": "Michelle",
+          "start": 32,
+          "end": 40
+        }
+      ]
+    },
+    {
+      "text": "Great, the power went out again.",
+      "sentiment": "NEG",
+      "emotion": "others",
+      "irony": "ironic",
+      "hate_speech": [],
+      "pos": [
+        "PROPN",
+        "PUNCT",
+        "DET",
+        "NOUN",
+        "VERB",
+        "ADV",
+        "ADV",
+        "PUNCT"
+      ],
+      "ner": [
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O",
+        "O"
+      ],
+      "entities": []
+    }
+  ]
+}
