@@ -1,33 +1,52 @@
+"""Fixtures for the compose stack the Jobs API tests run against, its Tenants and the fake
+model its in-process Analyzer uses."""
+
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+import redis
 from alembic import command
 from alembic.config import Config
 from celery.contrib.testing.worker import start_worker
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session, sessionmaker
+
+from analyzer import models
+from analyzer.models import Predictor
+from analyzer.worker import app as analyzer_app
+from jobs_api import db
+from jobs_api.db.models import Tenant
+from jobs_api.http import app
+from jobs_api.settings import Settings
+
+from .support import FakeSentiment, TenantClient
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
 
 @pytest.fixture(scope="session")
-def stack(request: pytest.FixtureRequest):
+def sessions() -> sessionmaker[Session]:
+    return db.sessions(Settings().database_url)
+
+
+@pytest.fixture(scope="session")
+def stack(
+    request: pytest.FixtureRequest, sessions: sessionmaker[Session]
+) -> Iterator[TestClient]:
     """The Jobs API, its results consumer and a Spanish Analyzer on real Postgres and Redis.
 
     Needs `docker compose -f deploy/compose.yaml up -d --wait`. Skips without it, unless
     pytest runs with --require-integration (CI), where a missing service is a failure.
     """
-    from analyzer.worker import app as analyzer_app
-    from jobs_api import db
-    from jobs_api.http import app
-    from jobs_api.results import app as jobs_app
-    from jobs_api.settings import Settings
-
     try:
-        with db.sessions(Settings().database_url)() as session:
+        with sessions() as session:
             session.connection()
-        jobs_app.connection().ensure_connection(max_retries=1)
+        # Drop messages an interrupted run left behind; the compose Redis is test-only.
+        redis.Redis.from_url(Settings().celery_broker_url).flushdb()  # pyright: ignore[reportUnknownMemberType] -- redis-py leaves **kwargs untyped
     except Exception as error:
         if request.config.getoption("--require-integration"):
             raise
@@ -36,9 +55,6 @@ def stack(request: pytest.FixtureRequest):
         )
 
     command.upgrade(Config(ALEMBIC_INI), "head")
-    # Drop messages an interrupted run left behind; the compose Redis is test-only.
-    with jobs_app.connection() as connection:
-        connection.default_channel.client.flushdb()
     # The results consumer runs as in production. The Analyzer runs in-process so tests can
     # swap its models; two in-process workers would share kombu's global event loop and hang.
     consumer = subprocess.Popen(
@@ -64,3 +80,38 @@ def stack(request: pytest.FixtureRequest):
     finally:
         consumer.terminate()
         consumer.wait(10)
+
+
+@pytest.fixture
+def tenant(stack: TestClient) -> Callable[[str], TenantClient]:
+    """A client for the named Tenant, which gets the default quota."""
+    return lambda name: TenantClient(stack, name)
+
+
+@pytest.fixture
+def new_tenant(
+    stack: TestClient, sessions: sessionmaker[Session]
+) -> Callable[[int | None], TenantClient]:
+    """A client for a Tenant no other test uses, with its own `tenants` row given a quota."""
+
+    def create(quota: int | None) -> TenantClient:
+        name = f"tenant-{uuid4()}"
+        if quota is not None:
+            # The operator's creation endpoint (#14) does not exist yet.
+            with sessions.begin() as session:
+                session.add(Tenant(id=name, quota=quota))
+        return TenantClient(stack, name)
+
+    return create
+
+
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSentiment]:
+    fake = FakeSentiment()
+
+    def load(*_: object) -> Predictor:
+        return fake
+
+    monkeypatch.setattr(models, "load", load)
+    yield fake
+    fake.release(100)  # never leave the worker blocked, or it cannot shut down
