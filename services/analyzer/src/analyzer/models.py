@@ -98,13 +98,13 @@ class Sequence:
                 batch,
                 padding=True,
                 truncation=True,
-                max_length=cast(int, self._tokenizer.model_max_length),  # pyright: ignore[reportUnknownMemberType]
+                max_length=cast(int, self._tokenizer.model_max_length),  # pyright: ignore[reportUnknownMemberType] -- transformers types it as a bare attribute
                 return_tensors="pt",
             ).to(self._device)
             with torch.inference_mode():
                 logits = cast(torch.Tensor, self._model(**inputs).logits)
             probabilities = logits.sigmoid() if multi_label else logits.softmax(-1)
-            rows = cast(list[list[float]], probabilities.tolist())  # pyright: ignore[reportUnknownMemberType]
+            rows = cast(list[list[float]], probabilities.tolist())  # pyright: ignore[reportUnknownMemberType] -- torch leaves tolist() untyped
             for row in rows:
                 probas = {labels[i]: p for i, p in enumerate(row)}
                 output = (
@@ -126,7 +126,7 @@ class Tokens:
     def __init__(self, analyzer: _TokenAnalyzer, device: torch.device):
         analyzer.model.to(device)
         self._analyzer = analyzer
-        self._max_length = cast(int, analyzer.tokenizer.model_max_length)  # pyright: ignore[reportUnknownMemberType]
+        self._max_length = cast(int, analyzer.tokenizer.model_max_length)  # pyright: ignore[reportUnknownMemberType] -- transformers types it as a bare attribute
 
     def predict(self, texts: list[str]) -> list[TokenPrediction]:
         spans = [
@@ -204,7 +204,7 @@ class Tokens:
 
 def supports(analysis: Analysis, lang: str) -> bool:
     """Whether pysentimiento has a model for this Analysis in this language."""
-    from pysentimiento.analyzer import models  # pyright: ignore[reportMissingTypeStubs]
+    from pysentimiento.analyzer import models  # pyright: ignore[reportMissingTypeStubs] -- pysentimiento ships no types
 
     return analysis.value in cast(dict[str, dict[str, Any]], models).get(lang, {})
 
@@ -212,9 +212,9 @@ def supports(analysis: Analysis, lang: str) -> bool:
 def _create(analysis: Analysis, lang: str) -> object:
     """Weights download on first use. On a GPU host the analyzer's Trainer briefly places the
     model on the GPU even when `device` is the CPU; hide the GPU from CPU deployments."""
-    from pysentimiento import create_analyzer  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
+    from pysentimiento import create_analyzer  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType] -- pysentimiento ships no types
 
-    return create_analyzer(task=analysis.value, lang=lang)  # pyright: ignore[reportUnknownVariableType]
+    return create_analyzer(task=analysis.value, lang=lang)  # pyright: ignore[reportUnknownVariableType] -- untyped; the callers cast it to a Protocol
 
 
 @cache
@@ -232,6 +232,6 @@ def load_tokens(analysis: Analysis, lang: str, device: str) -> TokenPredictor:
 
 
 def _preprocess(text: str, **args: Any) -> str:
-    from pysentimiento.preprocessing import preprocess_tweet  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
+    from pysentimiento.preprocessing import preprocess_tweet  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType] -- pysentimiento ships no types
 
     return cast(Callable[..., str], preprocess_tweet)(text, **args)
