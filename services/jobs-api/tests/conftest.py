@@ -21,7 +21,7 @@ from analyzer.worker import app as analyzer_app
 from jobs_api import db
 from jobs_api.db.models import Tenant
 from jobs_api.http import app
-from jobs_api.settings import Settings
+from jobs_api.settings import load
 
 from .support import FakeSentiment, TenantClient
 
@@ -30,7 +30,7 @@ ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
 @pytest.fixture(scope="session")
 def sessions() -> sessionmaker[Session]:
-    return db.sessions(Settings().database_url)
+    return db.sessions(load().database_url)
 
 
 @pytest.fixture(scope="session")
@@ -46,7 +46,7 @@ def stack(
         with sessions() as session:
             session.connection()
         # Drop messages an interrupted run left behind; the compose Redis is test-only.
-        redis.Redis.from_url(Settings().celery_broker_url).flushdb()  # pyright: ignore[reportUnknownMemberType] -- redis-py leaves **kwargs untyped
+        redis.Redis.from_url(load().celery_broker_url).flushdb()  # pyright: ignore[reportUnknownMemberType] -- redis-py leaves **kwargs untyped
     except Exception as error:
         if request.config.getoption("--require-integration"):
             raise

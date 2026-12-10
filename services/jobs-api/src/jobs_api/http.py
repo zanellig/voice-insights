@@ -11,9 +11,9 @@ from contracts import Analysis
 from jobs_api import db
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.lifecycle import JobView, Lifecycle
-from jobs_api.settings import Settings
+from jobs_api.settings import load as load_settings
 
-settings = Settings()
+settings = load_settings()
 lifecycle = Lifecycle(
     sessions=db.sessions(settings.database_url),
     sender=CelerySender(celery_app(settings.celery_broker_url)),

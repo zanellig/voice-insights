@@ -2,7 +2,8 @@
 
 Run one deployment per language (ADR-0007), on the device it should use. CPU deployments hide
 the GPU, which pysentimiento's Trainer otherwise touches while loading:
-`CUDA_VISIBLE_DEVICES= ANALYZER_LANG=es ANALYZER_DEVICE=cpu celery -A analyzer.worker worker -Q analyze.es`.
+`CUDA_VISIBLE_DEVICES= ANALYZER_LANG=es ANALYZER_DEVICE=cpu celery -A analyzer.worker worker -Q analyze.es`,
+with `CELERY_BROKER_URL` set.
 A step that keeps failing, or fails permanently, publishes `StepFailed` instead (ADR-0010).
 """
 
@@ -13,7 +14,7 @@ from celery import Celery, Task
 from pydantic import BaseModel, ValidationError
 
 from analyzer import analyze
-from analyzer.settings import Settings
+from analyzer.settings import load as load_settings
 from contracts import AnalysisReady, AnalyzeRequested, Step, StepFailed
 
 STORE_RESULT = "jobs_api.store_result"
@@ -24,7 +25,7 @@ BACKOFF_SECONDS = 2.0  # doubles on each retry
 
 log = logging.getLogger(__name__)
 
-settings = Settings()
+settings = load_settings()
 app = Celery("analyzer", broker=settings.broker_url)
 app.conf.update(
     task_acks_late=True,

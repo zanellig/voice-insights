@@ -11,9 +11,9 @@ from contracts import AnalysisReady, StepFailed
 from jobs_api import db
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.lifecycle import Lifecycle
-from jobs_api.settings import Settings
+from jobs_api.settings import load as load_settings
 
-settings = Settings()
+settings = load_settings()
 app = celery_app(settings.celery_broker_url)
 lifecycle = Lifecycle(
     sessions=db.sessions(settings.database_url),
