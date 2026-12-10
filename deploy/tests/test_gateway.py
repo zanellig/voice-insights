@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import httpx
@@ -17,7 +18,7 @@ TEXT_JOB = {"texts": ["Adoro!"], "lang": "pt"}
 
 
 @pytest.fixture(scope="session")
-def gateway(request: pytest.FixtureRequest):
+def gateway(request: pytest.FixtureRequest) -> Iterator[httpx.Client]:
     """APISIX in front of the Jobs API, as compose runs them.
 
     Needs `docker compose -f deploy/compose.yaml --profile gateway up -d --wait --build`. Skips
@@ -36,31 +37,31 @@ def gateway(request: pytest.FixtureRequest):
         yield client
 
 
-def test_rejects_requests_without_a_key(gateway):
+def test_rejects_requests_without_a_key(gateway: httpx.Client):
     assert gateway.post("/jobs", json=TEXT_JOB).status_code == 401
 
 
-def test_rejects_an_unknown_key(gateway):
+def test_rejects_an_unknown_key(gateway: httpx.Client):
     assert (
         gateway.post("/jobs", json=TEXT_JOB, headers={"apikey": "guess"}).status_code
         == 401
     )
 
 
-def test_rejects_a_key_in_the_query_string(gateway):
+def test_rejects_a_key_in_the_query_string(gateway: httpx.Client):
     key = INITECH["apikey"]
     # Also percent-encoded: key-auth decodes argument names before it looks the key up.
     for query in f"apikey={key}", f"api%6Bey={key}":
         assert gateway.post(f"/jobs?{query}", json=TEXT_JOB).status_code == 400
 
 
-def test_rejects_a_key_in_both_the_header_and_the_query_string(gateway):
+def test_rejects_a_key_in_both_the_header_and_the_query_string(gateway: httpx.Client):
     # hide_credentials would strip only the header and forward the query key.
     response = gateway.post("/jobs", params=INITECH, json=TEXT_JOB, headers=INITECH)
     assert response.status_code == 400
 
 
-def test_tenant_cannot_read_another_tenants_job(gateway):
+def test_tenant_cannot_read_another_tenants_job(gateway: httpx.Client):
     response = gateway.post("/jobs", json=TEXT_JOB, headers=INITECH)
     assert response.status_code == 202
     url = f"/jobs/{response.json()['job_id']}"
@@ -69,7 +70,7 @@ def test_tenant_cannot_read_another_tenants_job(gateway):
     assert gateway.get(url, headers=UMBRELLA).status_code == 404
 
 
-def test_gateway_overwrites_a_spoofed_identity_header(gateway):
+def test_gateway_overwrites_a_spoofed_identity_header(gateway: httpx.Client):
     spoofed = {**UMBRELLA, "X-Consumer-Username": "initech"}
     response = gateway.post("/jobs", json=TEXT_JOB, headers=spoofed)
     url = f"/jobs/{response.json()['job_id']}"
@@ -82,14 +83,15 @@ def test_gateway_overwrites_a_spoofed_identity_header(gateway):
     assert gateway.get(url, headers=as_umbrella).status_code == 404
 
 
-def test_rate_limits_each_consumer(gateway):
+def test_rate_limits_each_consumer(gateway: httpx.Client):
     for key in INITECH, UMBRELLA:
         response = gateway.post("/jobs", json=TEXT_JOB, headers=key)
 
         assert "X-RateLimit-Remaining" in response.headers
 
 
-def test_jobs_api_is_only_on_the_internal_network(gateway):
+@pytest.mark.usefixtures("gateway")
+def test_jobs_api_is_only_on_the_internal_network():
     ps = subprocess.run(
         [*COMPOSE, "ps", "--format", "json", "jobs-api"],
         capture_output=True,
