@@ -3,7 +3,6 @@
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi.testclient import TestClient
@@ -67,12 +66,6 @@ def label(job: JobView, segment: int = 0) -> str:
     return result.label
 
 
-@dataclass
-class Label:
-    output: str | list[str]
-    probas: dict[str, float]
-
-
 class FakeSentiment:
     """The Analyzer's Spanish model for every Analysis: labels each text from `labels`, POS
     by default. It raises on its first `failures` calls, and after `hold()` each batch waits
@@ -98,6 +91,6 @@ class FakeSentiment:
         if self._gate is not None:
             assert self._gate.acquire(timeout=10)
         return [
-            Label(output=label, probas={label: 0.9})
+            Prediction(output=label, probas={label: 0.9})
             for label in (self.labels.get(t, "POS") for t in texts)
         ]
