@@ -34,12 +34,6 @@ Published = list[tuple[str, list[Message]]]
 
 
 @dataclass
-class Label:
-    output: str | list[str]
-    probas: dict[str, float]
-
-
-@dataclass
 class TokenLabels:
     tokens: list[str]
     labels: list[str]
@@ -54,7 +48,9 @@ class FakeSequence:
     def predict(self, texts: list[str]) -> list[Prediction]:
         self.calls.append(texts)
         labels = SEQUENCE[self.analysis]
-        return [Label(output=labels[TEXTS.index(t)], probas={"x": 0.5}) for t in texts]
+        return [
+            Prediction(output=labels[TEXTS.index(t)], probas={"x": 0.5}) for t in texts
+        ]
 
 
 class FakeTokens:
@@ -193,7 +189,9 @@ def test_rejects_several_labels_for_a_single_label_analysis(
 ):
     class MultiLabel:
         def predict(self, texts: list[str]) -> list[Prediction]:
-            return [Label(output=["hateful"], probas={"hateful": 1.0}) for _ in texts]
+            return [
+                Prediction(output=["hateful"], probas={"hateful": 1.0}) for _ in texts
+            ]
 
     serve(monkeypatch, lambda _: MultiLabel())
 

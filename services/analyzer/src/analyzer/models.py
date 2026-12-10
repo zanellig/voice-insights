@@ -17,8 +17,9 @@ from contracts import Analysis
 BATCH_SIZE = 32  # pysentimiento's own default
 
 
-class Prediction(Protocol):
-    """One pysentimiento result: a label, or every label for multi-label Analyses."""
+@dataclass
+class Prediction:
+    """One sequence result: a label, or every label for multi-label Analyses."""
 
     output: str | list[str]
     probas: dict[str, float]
@@ -59,12 +60,6 @@ class _TokenAnalyzer(Protocol):
     preprocessing_args: dict[str, Any]
 
     def predict(self, inputs: list[str]) -> list[TokenPrediction] | TokenPrediction: ...
-
-
-@dataclass
-class _Output:
-    output: str | list[str]
-    probas: dict[str, float]
 
 
 @dataclass
@@ -117,7 +112,7 @@ class Sequence:
                     if multi_label
                     else max(probas, key=probas.__getitem__)
                 )
-                outputs.append(_Output(output=output, probas=probas))
+                outputs.append(Prediction(output=output, probas=probas))
         return outputs
 
 
