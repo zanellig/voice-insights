@@ -263,6 +263,7 @@ def test_publishes_permanent_step_failed_without_retries(
 ):
     model = Broken()
     serve(monkeypatch, lambda _: model)
+    monkeypatch.setattr(worker, "analyzer", Analyzer("es", "cpu"))
 
     worker.analyze_job.apply(args=(message,))
 
