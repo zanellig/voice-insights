@@ -1,4 +1,4 @@
-"""Acceptance with real models: `analyze()` gives the labels the legacy `/analyze` service
+"""Acceptance with real models: `Analyzer.analyze()` gives the labels the legacy `/analyze` service
 gave for fixed texts, recorded in `legacy_labels.json` before that service was deleted (#12).
 
 Downloads several GB of weights, so pytest deselects it by default. Run it on Codespaces,
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, TypeAdapter
 
-from analyzer import analyze
+from analyzer import Analyzer
 from contracts import (
     Analysis,
     Entity,
@@ -44,7 +44,7 @@ class LegacyLabels(BaseModel):
 LEGACY = TypeAdapter(dict[str, list[LegacyLabels]]).validate_python(
     json.loads((Path(__file__).parent / "legacy_labels.json").read_text("utf-8"))
 )
-# targeted_sentiment needs a target that Jobs do not carry, so analyze() skips it.
+# targeted_sentiment needs a target that Jobs do not carry, so the Analyzer skips it.
 ANALYSES = [a for a in Analysis if a is not Analysis.TARGETED_SENTIMENT]
 
 
@@ -52,11 +52,8 @@ ANALYSES = [a for a in Analysis if a is not Analysis.TARGETED_SENTIMENT]
 def test_same_labels_as_legacy_analyze(lang: str):
     legacy = LEGACY[lang]
 
-    segments, warnings = analyze(
-        [Segment(index=i, text=row.text) for i, row in enumerate(legacy)],
-        ANALYSES,
-        lang,
-        "cpu",
+    segments, warnings = Analyzer(lang, "cpu").analyze(
+        [Segment(index=i, text=row.text) for i, row in enumerate(legacy)], ANALYSES
     )
 
     assert warnings == []

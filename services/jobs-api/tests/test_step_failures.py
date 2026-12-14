@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 import pytest
 
+from analyzer import Analyzer, worker
 from contracts import (
     Analysis,
     AnalysisReady,
@@ -77,7 +78,7 @@ def test_duplicate_results_change_nothing(acme: TenantClient):
 def test_results_after_a_step_failed_change_nothing(
     acme: TenantClient, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr("analyzer.worker.settings.lang", "en")
+    monkeypatch.setattr(worker, "analyzer", Analyzer("en", "cpu"))
     job = run_job(acme)
     publish_result(late_failure(job))
     publish_result(late_result(job, "POS"))
@@ -119,7 +120,7 @@ def test_permanent_error_fails_the_job_without_retries(
     acme: TenantClient, model: FakeSentiment, monkeypatch: pytest.MonkeyPatch
 ):
     # This Analyzer listens on analyze.es but serves another language, as a misrouted Job would.
-    monkeypatch.setattr("analyzer.worker.settings.lang", "en")
+    monkeypatch.setattr(worker, "analyzer", Analyzer("en", "cpu"))
 
     job = run_job(acme)
 

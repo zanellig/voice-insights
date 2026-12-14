@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from analyzer import analyze, models, worker
+from analyzer import Analyzer, models, worker
 from analyzer.models import Prediction, Predictor, TokenPrediction, TokenPredictor
 from contracts import (
     Analysis,
@@ -160,7 +160,7 @@ def test_every_analysis_labels_every_segment_in_one_batch(
 def test_analysis_missing_in_the_language_is_a_warning(
     published: Published, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(worker.settings, "lang", "it")
+    monkeypatch.setattr(worker, "analyzer", Analyzer("it", "cpu"))
 
     ready = run(
         request("it", [Analysis.SENTIMENT, Analysis.NER, Analysis.POS]), published
@@ -196,7 +196,9 @@ def test_rejects_several_labels_for_a_single_label_analysis(
     serve(monkeypatch, lambda _: MultiLabel())
 
     with pytest.raises(TypeError, match="several labels"):
-        analyze([Segment(index=0, text="hola")], [Analysis.SENTIMENT], "es", "cpu")
+        Analyzer("es", "cpu").analyze(
+            [Segment(index=0, text="hola")], [Analysis.SENTIMENT]
+        )
 
 
 class Broken:

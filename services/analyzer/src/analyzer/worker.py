@@ -13,7 +13,7 @@ from typing import Any
 from celery import Celery, Task
 from pydantic import BaseModel, ValidationError
 
-from analyzer import analyze
+from analyzer import Analyzer
 from analyzer.settings import load as load_settings
 from contracts import AnalysisReady, AnalyzeRequested, Step, StepFailed
 
@@ -26,6 +26,7 @@ BACKOFF_SECONDS = 2.0  # doubles on each retry
 log = logging.getLogger(__name__)
 
 settings = load_settings()
+analyzer = Analyzer(settings.lang, settings.device)
 app = Celery("analyzer", broker=settings.broker_url)
 app.conf.update(
     task_acks_late=True,
@@ -44,7 +45,7 @@ def parse(message: dict[str, Any]) -> AnalyzeRequested:
         request = AnalyzeRequested.model_validate(message)
     except ValidationError as error:
         raise PermanentError("Malformed analysis request") from error
-    if request.language != settings.lang:
+    if request.language != analyzer.lang:
         raise PermanentError(
             f"Language '{request.language}' is not served by this Analyzer"
         )
@@ -79,9 +80,7 @@ def failed(message: dict[str, Any], error: Exception, permanent: bool) -> StepFa
 def analyze_job(self: "Task[..., None]", message: dict[str, Any]) -> None:
     try:
         request = parse(message)
-        segments, warnings = analyze(
-            request.segments, request.analyses, request.language, settings.device
-        )
+        segments, warnings = analyzer.analyze(request.segments, request.analyses)
     except PermanentError as error:
         return publish(failed(message, error, permanent=True))
     # Any other failure counts as transient until the retries run out (ADR-0010).
