@@ -8,7 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ANALYZER_")
+    # A validation error would otherwise print every variable read, passwords included.
+    model_config = SettingsConfigDict(env_prefix="ANALYZER_", hide_input_in_errors=True)
 
     # ANALYZER_LANG: the language served, the `<lang>` of the `analyze.<lang>` queue.
     lang: str = "es"

@@ -1,10 +1,13 @@
 """The Jobs API's configuration. Its composition roots, `http`, `results` and the migrations,
 read it once and pass it down."""
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # A validation error would otherwise print every variable read, passwords included.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     # Each field reads the environment variable of the same name in upper case.
     database_url: str
     celery_broker_url: str
