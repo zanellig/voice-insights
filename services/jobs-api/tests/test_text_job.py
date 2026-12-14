@@ -28,7 +28,7 @@ def test_text_job_end_to_end(tenant: Tenants, model: FakeSentiment):
     assert acme.read(created.job_id).state == "analyzing"
     model.release()
     job = acme.wait(created.job_id, done, "to be done")
-    assert [label(job, i) for i in range(3)] == ["POS", "NEG", "NEU"]
+    assert [label(job, i) for i in range(len(job.segments))] == ["POS", "NEG", "NEU"]
     # One AnalyzeRequested per Job: the Analyzer saw every Segment in a single batch.
     assert model.calls == [list(LABELS)]
 
