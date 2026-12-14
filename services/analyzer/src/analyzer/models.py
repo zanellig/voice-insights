@@ -218,17 +218,15 @@ def _create(analysis: Analysis, lang: str) -> object:
 
 
 @cache
-def load(analysis: Analysis, lang: str, device: str) -> Predictor:
-    """A sequence Analysis' model on the torch `device`, loaded once per process."""
-    return Sequence(
-        cast(_SequenceAnalyzer, _create(analysis, lang)), torch.device(device)
-    )
+def load(analysis: Analysis, lang: str, device: torch.device) -> Predictor:
+    """A sequence Analysis' model on `device`, loaded once per process."""
+    return Sequence(cast(_SequenceAnalyzer, _create(analysis, lang)), device)
 
 
 @cache
-def load_tokens(analysis: Analysis, lang: str, device: str) -> TokenPredictor:
-    """The NER or POS model on the torch `device`, loaded once per process."""
-    return Tokens(cast(_TokenAnalyzer, _create(analysis, lang)), torch.device(device))
+def load_tokens(analysis: Analysis, lang: str, device: torch.device) -> TokenPredictor:
+    """The NER or POS model on `device`, loaded once per process."""
+    return Tokens(cast(_TokenAnalyzer, _create(analysis, lang)), device)
 
 
 def _preprocess(text: str, **args: Any) -> str:

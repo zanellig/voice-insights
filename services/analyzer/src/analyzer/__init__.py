@@ -1,5 +1,7 @@
 """The Analyzer: labels every Segment of a Job in one batch per Analysis (ADR-0006)."""
 
+import torch
+
 from analyzer import models
 from contracts import (
     Analysis,
@@ -16,11 +18,14 @@ from contracts import (
 
 class Analyzer:
     """One deployment's Analyzer (ADR-0007): `lang`'s models on the torch `device`, such as
-    `cpu` or `cuda:0`. Each model loads on first use and stays loaded for the process."""
+    `cpu` or `cuda:0`. Each model loads on first use and stays loaded for the process.
+
+    Raises `RuntimeError` for a `device` torch cannot parse, before any Job arrives.
+    """
 
     def __init__(self, lang: str, device: str):
         self._lang = lang
-        self._device = device
+        self._device = torch.device(device)
 
     @property
     def lang(self) -> str:
