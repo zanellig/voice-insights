@@ -28,11 +28,6 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    env:
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-      # Fail instead of skipping the integration tests when Postgres, Redis or the gateway is missing.
-      REQUIRE_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -45,6 +40,7 @@ jobs:
       - if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         run: uv run basedpyright
       - if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
-        run: uv run pytest
+        # Fail instead of skipping the integration tests when Postgres, Redis or the gateway is missing.
+        run: uv run pytest --require-integration
       - if: always()
         run: docker compose -f deploy/compose.yaml --profile gateway down -v

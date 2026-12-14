@@ -14,6 +14,7 @@ dev = [
     "ruff==0.17.4",
     "celery-types==0.26.0",
     "import-linter==2.17",
+    "pytest-env==1.9.1",
 ]
 
 [tool.uv.workspace]
@@ -37,8 +38,18 @@ testpaths = [
     "packages/contracts/tests",
     "deploy/tests",
 ]
-# main.py sits beside app/ and is not part of the installed package
-pythonpath = ["services/analyzer"]
+# Real-model tests download several GB of weights; run them with `-m real_models`.
+markers = ["real_models: loads real models, downloading their weights"]
+addopts = ["-m", "not real_models"]
+# pytest-env, set only when unset. An accidental real model load fails instead of downloading
+# weights; the real-model run sets both flags to 0. The URLs reach the ports deploy/compose.yaml
+# publishes.
+env = [
+    "D:HF_HUB_OFFLINE=1",
+    "D:TRANSFORMERS_OFFLINE=1",
+    "D:DATABASE_URL=postgresql+psycopg://jobs:jobs@localhost:55432/jobs",
+    "D:CELERY_BROKER_URL=redis://localhost:56379/0",
+]
 
 [tool.ruff]
 # Every workspace package is first-party, so imports sort the same in every service.
