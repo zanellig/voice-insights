@@ -52,6 +52,10 @@ class Lifecycle:
     """Every Job's state, quota and results, stored through `sessions`; steps go out by `sender`.
 
     `default_quota` applies to a Tenant without a row in `tenants`.
+
+    shortcut: a step is sent after its commit, so a broker failure leaves the Job in
+    `analyzing` and its Tenant's quota one slot short; add retries with ADR-0010, or an outbox
+    if they are not enough.
     """
 
     def __init__(
@@ -80,7 +84,7 @@ class Lifecycle:
             session.flush()
             job_id, request = job.id, _request(job)
         if state == "analyzing":
-            self._send(request)
+            self._sender.send(request)
         return job_id, state
 
     def read_job(self, tenant: str, job_id: UUID) -> JobView | None:
@@ -150,7 +154,7 @@ class Lifecycle:
                 return
             released.state = "analyzing"
             request = _request(released)
-        self._send(request)
+        self._sender.send(request)
 
     def _has_room(self, session: Session, tenant: str) -> bool:
         """Whether one more of the Tenant's Jobs may go in flight.
@@ -167,12 +171,6 @@ class Lifecycle:
             )
         )
         return (in_flight or 0) < (self._default_quota if quota is None else quota)
-
-    def _send(self, request: AnalyzeRequested) -> None:
-        # shortcut: sent after the commit, so a broker failure leaves the Job in `analyzing`
-        # and its Tenant's quota one slot short; add retries with ADR-0010, or an outbox if
-        # they are not enough.
-        self._sender.send(request)
 
 
 def _request(job: Job) -> AnalyzeRequested:
