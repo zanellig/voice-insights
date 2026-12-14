@@ -8,7 +8,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import redis
 from alembic import command
 from alembic.config import Config
 from celery.contrib.testing.worker import start_worker
@@ -21,6 +20,7 @@ from analyzer.worker import app as analyzer_app
 from jobs_api import db
 from jobs_api.db.models import Tenant
 from jobs_api.http import app
+from jobs_api.results import app as results_app
 from jobs_api.settings import load
 
 from .support import FakeSentiment, TenantClient
@@ -45,8 +45,11 @@ def stack(
     try:
         with sessions() as session:
             session.connection()
-        # Drop messages an interrupted run left behind; the compose Redis is test-only.
-        redis.Redis.from_url(load().celery_broker_url).flushdb()  # pyright: ignore[reportUnknownMemberType] -- redis-py leaves **kwargs untyped
+        # Drop messages an interrupted run left behind; the compose Redis is test-only. Going
+        # through Celery's connection reaches the database Celery itself uses.
+        with results_app.connection() as connection:
+            connection.ensure_connection(max_retries=1)
+            connection.default_channel.client.flushdb()  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType] -- kombu types the generic channel; the Redis one has an untyped client
     except Exception as error:
         if request.config.getoption("--require-integration"):
             raise
