@@ -52,14 +52,14 @@ project will follow, use `grill-architecture`.
 
 CI's `structure` job runs `ruff format --check`, `ruff check`, `lint-imports` and `scripts/check_file_length.py`; its `test` job runs `basedpyright` and `pytest`. Run each through `uv run` before you push. Fix what the checks report. When a line truly needs an exception, suppress it inline at that line with its reason; config only selects rules and names generated, vendored and build files.
 
-A worktree in `.worktrees/<branch>` reuses the main checkout's `.venv`; `pyproject.toml` makes pytest and BasedPyright import the worktree's own `src/` code. From the worktree root:
+In a new worktree, `uv run` creates that worktree's own `.venv`, and every check reads the worktree's code. To reuse the main checkout's `.venv` instead, run this once per shell from the root of `.worktrees/<branch>`:
 
 ```bash
-../../.venv/bin/basedpyright --pythonpath ../../.venv/bin/python
-../../.venv/bin/pytest
+export UV_PROJECT_ENVIRONMENT=../../.venv UV_NO_SYNC=1
+export PYTHONPATH="$PWD/packages/contracts/src:$PWD/services/analyzer/src:$PWD/services/jobs-api/src"
 ```
 
-A branch that changes `uv.lock` needs its own environment: `uv sync` in the worktree.
+Without `UV_NO_SYNC`, `uv run` points the main checkout's editable installs at the worktree. Without `PYTHONPATH`, `lint-imports` and the processes pytest starts read the main checkout's code. A branch that changes `uv.lock` needs its own `.venv`, so skip the exports there.
 
 ## Running models
 
