@@ -1,0 +1,16 @@
+# Un Job en curso sin respuesta se vuelve a enviar y, si sigue sin respuesta, falla
+
+Cada paso se envía después del commit, y entre ese commit y el resultado guardado hay varios puntos donde el mensaje se puede perder: el Jobs API se cae antes de enviarlo, Redis no responde, el worker muere, o no logra publicar su resultado. Por eso el Jobs API guarda cuándo envió el paso y cuántas veces. Una tarea periódica vuelve a enviar los Jobs en curso cuyo último envío superó un plazo. Después de 3 reenvíos, el Job pasa a `failed` con un error legible y libera su lugar en el cupo (ADR-0017). Reenviar es seguro porque los workers no tienen efectos externos y solo cuenta el primer resultado de cada paso (ADR-0010).
+
+## Considered Options
+
+- **Outbox en Postgres**: garantiza que el mensaje llegue a Redis, pero no cubre a un worker que muere o que no puede publicar su resultado. El plazo cubre los dos casos con dos columnas.
+- **Un mensaje demorado por Job que lo controle al vencer**: vive en el mismo Redis que pudo haber perdido el primero.
+
+## Consequences
+
+- El plazo es de 2 h por defecto (`STEP_DEADLINE_SECONDS`), mayor que el `visibility_timeout` de 1 h (ADR-0019): primero Redis vuelve a entregar el mensaje de un worker caído y recién después interviene el Jobs API. Los reenvíos se configuran con `MAX_RESENDS`.
+- `failed` es definitivo. Si el resultado llega después, se descarta, como cualquier segundo mensaje de un paso (ADR-0010).
+- El plazo no distingue un mensaje perdido de uno que todavía espera en la cola. Si una cola tarda más de 8 h en vaciarse (el envío y los 3 reenvíos), los Jobs que esperan fallan sin haberse procesado. El cupo por Tenant acota la cola, y el plazo se sube si hace falta.
+- Un broker caído no hace fallar `POST /jobs`: el Job ya está guardado, así que el Tenant recibe su `job_id` y el Job se envía cuando vence el plazo.
+- El Jobs API suma un proceso `beat` de Celery, uno solo por despliegue. Si hubiera dos, cada Job lo reenvía uno de ellos.

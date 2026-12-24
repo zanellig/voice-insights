@@ -2,6 +2,7 @@
 Tenant is at its in-flight quota (ADR-0017), and end in `done` or `failed`.
 """
 
+from datetime import timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -26,7 +27,10 @@ IN_FLIGHT = frozenset({JobState.ANALYZING})
 
 
 class Sender(Protocol):
-    """Delivers a step request to the worker that runs it; `jobs_api.broker` has the Celery one."""
+    """Delivers a step request to the worker that runs it; `jobs_api.broker` has the Celery one.
+
+    A request it cannot deliver is lost, not raised: `Lifecycle.resend_unanswered` sends it again.
+    """
 
     def send(self, request: AnalyzeRequested) -> None: ...
 
@@ -58,11 +62,9 @@ class JobView(BaseModel):
 class Lifecycle:
     """Every Job's state, quota and results, stored through `sessions`; steps go out by `sender`.
 
-    `default_quota` applies to a Tenant without a row in `tenants`.
-
-    shortcut: a step is sent after its commit, so a broker failure leaves the Job in
-    `analyzing` and its Tenant's quota one slot short; add retries with ADR-0010, or an outbox
-    if they are not enough.
+    `default_quota` applies to a Tenant without a row in `tenants`. Every step is sent after its
+    commit, so a crash in between, or anywhere until its result is stored, leaves the Job in
+    flight and unanswered; `resend_unanswered` finds it (ADR-0027).
     """
 
     def __init__(
@@ -78,20 +80,21 @@ class Lifecycle:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
         (ADR-0006), or keep it `pending` while the Tenant is at its quota.
         """
+        request = None
         with self._sessions.begin() as session:
-            has_room = self._has_room(session, tenant)
             job = Job(
                 tenant_id=tenant,
-                state=JobState.ANALYZING if has_room else JobState.PENDING,
+                state=JobState.PENDING,
                 language=lang,
                 analyses=[a.value for a in analyses],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
             session.add(job)
             session.flush()
+            if self._has_room(session, tenant):
+                request = _put_in_flight(job)
             created = JobCreated(job_id=job.id, state=job.state)
-            request = _request(job)
-        if has_room:
+        if request is not None:
             self._sender.send(request)
         return created
 
@@ -164,9 +167,37 @@ class Lifecycle:
             )
             if released is None:
                 return
-            released.state = JobState.ANALYZING
-            request = _request(released)
+            request = _put_in_flight(released)
         self._sender.send(request)
+
+    def resend_unanswered(self, deadline: timedelta, max_resends: int) -> None:
+        """Send again the step of every Job in flight whose last send is older than `deadline`.
+
+        A Job already sent again `max_resends` times fails instead, as a `StepFailed` would
+        fail it. Several processes may run this at once: each Job is sent by one of them.
+        """
+        overdue = Job.state.in_(IN_FLIGHT) & (Job.sent_at < func.now() - deadline)
+        with self._sessions() as session:
+            job_ids = session.scalars(
+                select(Job.id).where(overdue).order_by(Job.sent_at)
+            ).all()
+        for job_id in job_ids:
+            with self._sessions.begin() as session:
+                # None when its result, or another process running this, got to the Job first.
+                job = session.scalar(
+                    select(Job)
+                    .where(Job.id == job_id, overdue)
+                    .with_for_update(skip_locked=True)
+                )
+                if job is None:
+                    continue
+                message = (
+                    _put_in_flight(job) if job.sends <= max_resends else _lost(job)
+                )
+            if isinstance(message, StepFailed):
+                self.record_result(message)
+            else:
+                self._sender.send(message)
 
     def _has_room(self, session: Session, tenant: str) -> bool:
         """Whether one more of the Tenant's Jobs may go in flight.
@@ -185,11 +216,25 @@ class Lifecycle:
         return (in_flight or 0) < (self._default_quota if quota is None else quota)
 
 
-def _request(job: Job) -> AnalyzeRequested:
+def _put_in_flight(job: Job) -> AnalyzeRequested:
+    """Count one more send of the Job's step; send the request once this is committed."""
+    job.state = JobState.ANALYZING
+    job.sent_at = func.now()
+    job.sends += 1
     return AnalyzeRequested(
         job_id=job.id,
         tenant_id=job.tenant_id,
         language=job.language,
         analyses=[Analysis(a) for a in job.analyses],
         segments=[contracts.Segment(index=s.index, text=s.text) for s in job.segments],
+    )
+
+
+def _lost(job: Job) -> StepFailed:
+    return StepFailed(
+        job_id=job.id,
+        tenant_id=job.tenant_id,
+        step=Step.ANALYZE,
+        error=f"Analysis did not finish after {job.sends} attempts",
+        permanent=False,
     )
