@@ -1,8 +1,9 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -11,12 +12,28 @@ class Base(DeclarativeBase):
     pass
 
 
+class JobState(StrEnum):
+    """Where a Job is in its lifecycle; `jobs_api.lifecycle` owns the transitions (ADR-0002)."""
+
+    PENDING = "pending"
+    ANALYZING = "analyzing"
+    DONE = "done"
+    FAILED = "failed"
+
+
+def _values(states: type[JobState]) -> list[str]:
+    return [state.value for state in states]
+
+
 class Job(Base):
     __tablename__ = "jobs"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[str]
-    state: Mapped[str]
+    # Text in the database: a new state needs no migration.
+    state: Mapped[JobState] = mapped_column(
+        Enum(JobState, native_enum=False, values_callable=_values)
+    )
     language: Mapped[str]
     error: Mapped[str | None] = mapped_column(Text)
     analyses: Mapped[list[str]] = mapped_column(

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from contracts import Analysis
 from jobs_api import db
 from jobs_api.broker import CelerySender, celery_app
-from jobs_api.lifecycle import JobView, Lifecycle
+from jobs_api.lifecycle import JobCreated, JobView, Lifecycle
 from jobs_api.settings import load as load_settings
 
 settings = load_settings()
@@ -40,17 +40,9 @@ class TextJob(BaseModel):
     analyses: list[Analysis] = Field(default=[Analysis.SENTIMENT], min_length=1)
 
 
-class JobCreated(BaseModel):
-    job_id: UUID
-    state: Literal["analyzing", "pending"]
-
-
 @app.post("/jobs", status_code=202)
 def create_job(body: TextJob, tenant: Tenant) -> JobCreated:
-    job_id, state = lifecycle.create_text_job(
-        tenant, body.texts, body.lang, body.analyses
-    )
-    return JobCreated(job_id=job_id, state=state)
+    return lifecycle.create_text_job(tenant, body.texts, body.lang, body.analyses)
 
 
 @app.get("/jobs/{job_id}")
