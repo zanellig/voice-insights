@@ -1,13 +1,14 @@
-"""A Job's lifecycle (ADR-0002). Text Jobs start in `analyzing`, or in `pending` while their
-Tenant is at its in-flight quota (ADR-0017), and end in `done` or `failed`.
+"""A Job's lifecycle (ADR-0002). An audio Job goes through `transcribing` and `analyzing`, a text
+Job through `analyzing` alone. Either waits in `pending` while its Tenant is at its in-flight
+quota (ADR-0017), and ends in `done` or `failed`.
 """
 
 from datetime import timedelta
-from typing import Protocol
+from typing import Any, Protocol, get_args
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,14 +18,26 @@ from contracts import (
     AnalysisReady,
     AnalysisResult,
     AnalyzeRequested,
+    Language,
     Step,
     StepFailed,
+    TranscribeOptions,
+    TranscribeRequested,
+    TranscriptReady,
+    Word,
 )
 from jobs_api.aggregates import Aggregates, aggregate
 from jobs_api.db.models import Job, JobState, Segment, StepResult, Tenant
 
-# States whose Job has a message in a queue and counts against its Tenant's quota.
-IN_FLIGHT = frozenset({JobState.ANALYZING})
+# States whose Job has a message in a queue and counts against its Tenant's quota, each with the
+# step it waits for and that step's name in the errors a Tenant reads.
+_STEPS = {
+    JobState.TRANSCRIBING: (Step.TRANSCRIBE, "Transcription"),
+    JobState.ANALYZING: (Step.ANALYZE, "Analysis"),
+}
+IN_FLIGHT = frozenset(_STEPS)
+
+StepRequest = TranscribeRequested | AnalyzeRequested
 
 
 class Sender(Protocol):
@@ -33,7 +46,7 @@ class Sender(Protocol):
     A request it cannot deliver is lost, not raised: `Lifecycle.resend_unanswered` sends it again.
     """
 
-    def send(self, request: AnalyzeRequested) -> None: ...
+    def send(self, request: StepRequest) -> None: ...
 
 
 class JobCreated(BaseModel):
@@ -46,7 +59,10 @@ class JobCreated(BaseModel):
 class SegmentView(BaseModel):
     index: int
     text: str
+    start: float | None = None
+    end: float | None = None
     speaker: str | None = None
+    words: list[Word] = []
     results: list[AnalysisResult]
 
 
@@ -55,7 +71,7 @@ class JobView(BaseModel):
 
     job_id: UUID
     state: JobState
-    language: str
+    language: str | None  # None until the audio is transcribed
     segments: list[SegmentView]
     aggregates: Aggregates
     warnings: list[str]
@@ -83,18 +99,42 @@ class Lifecycle:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
         (ADR-0006), or keep it `pending` while the Tenant is at its quota.
         """
-        request = None
-        with self._sessions.begin() as session:
-            job = Job(
+        return self._create(
+            Job(
                 tenant_id=tenant,
                 state=JobState.PENDING,
                 language=lang,
                 analyses=[a.value for a in analyses],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
+        )
+
+    def create_audio_job(
+        self,
+        tenant: str,
+        audio_uri: str,
+        options: TranscribeOptions,
+        analyses: list[Analysis],
+    ) -> JobCreated:
+        """Store a Job for an uploaded audio and send its `TranscribeRequested`, or keep it
+        `pending` while the Tenant is at its quota. Its Transcript sends its `AnalyzeRequested`.
+        """
+        return self._create(
+            Job(
+                tenant_id=tenant,
+                state=JobState.PENDING,
+                audio_uri=audio_uri,
+                transcribe_options=options.model_dump(mode="json"),
+                analyses=[a.value for a in analyses],
+            )
+        )
+
+    def _create(self, job: Job) -> JobCreated:
+        request = None
+        with self._sessions.begin() as session:
             session.add(job)
             session.flush()
-            if self._has_room(session, tenant):
+            if self._has_room(session, job.tenant_id):
                 request = _put_in_flight(job)
             created = JobCreated(job_id=job.id, state=job.state)
         if request is not None:
@@ -121,7 +161,10 @@ class Lifecycle:
                 SegmentView(
                     index=s.index,
                     text=s.text,
+                    start=s.start,
+                    end=s.end,
                     speaker=s.speaker,
+                    words=[Word.model_validate(word) for word in s.words],
                     results=results.get(s.index, []),
                 )
                 for s in job.segments
@@ -136,47 +179,54 @@ class Lifecycle:
                 error=job.error,
             )
 
-    def record_result(self, message: AnalysisReady | StepFailed) -> None:
-        """Store a worker's message and finish the Job: `done` with the labels, or `failed`
-        with the error. Only the first message per `(job_id, step)` counts; a later one of
-        either kind changes nothing (ADR-0010) and releases no pending Job.
+    def record_result(
+        self, message: TranscriptReady | AnalysisReady | StepFailed
+    ) -> None:
+        """Store a worker's message and move its Job on: a Transcript to `analyzing`, labels to
+        `done`, an error to `failed`. Only the first message per `(job_id, step)` counts; a later
+        one of any kind changes nothing (ADR-0010) and releases no pending Job.
         """
-        error = message.error if isinstance(message, StepFailed) else None
         with self._sessions.begin() as session:
             stored = session.execute(
                 insert(StepResult)
                 .values(
                     job_id=message.job_id,
                     step=message.step.value,
-                    payload=message.model_dump(mode="json"),
+                    payload=_payload(message),
                 )
                 .on_conflict_do_nothing()
                 .returning(StepResult.job_id)
             ).first()
             if not stored:
                 return
-            tenant = session.execute(
-                update(Job)
-                .where(Job.id == message.job_id)
-                .values(
-                    state=JobState.DONE if error is None else JobState.FAILED,
-                    error=error,
-                )
-                .returning(Job.tenant_id)
-            ).scalar_one()
-            # The Job left the Tenant's quota: release its oldest pending Job, if there is room.
-            if not self._has_room(session, tenant):
-                return
-            released = session.scalar(
-                select(Job)
-                .where(Job.tenant_id == tenant, Job.state == JobState.PENDING)
-                .order_by(Job.created_at, Job.id)
-                .limit(1)
+            job = session.get_one(
+                Job, message.job_id, with_for_update={"key_share": True}
             )
-            if released is None:
-                return
-            request = _put_in_flight(released)
-        self._sender.send(request)
+            match message:
+                case TranscriptReady():
+                    _store_transcript(job, message)
+                case AnalysisReady():
+                    job.state = JobState.DONE
+                case StepFailed():
+                    job.state, job.error = JobState.FAILED, message.error
+            if job.state in IN_FLIGHT:
+                request = _put_in_flight(job)
+            else:
+                request = self._release_pending(session, job.tenant_id)
+        if request is not None:
+            self._sender.send(request)
+
+    def _release_pending(self, session: Session, tenant: str) -> StepRequest | None:
+        """Put the Tenant's oldest pending Job in flight, if it has one and there is room."""
+        if not self._has_room(session, tenant):
+            return None
+        released = session.scalar(
+            select(Job)
+            .where(Job.tenant_id == tenant, Job.state == JobState.PENDING)
+            .order_by(Job.created_at, Job.id)
+            .limit(1)
+        )
+        return None if released is None else _put_in_flight(released)
 
     def resend_unanswered(self, deadline: timedelta, max_resends: int) -> None:
         """Send again the step of every Job in flight whose last send is older than `deadline`.
@@ -224,25 +274,70 @@ class Lifecycle:
         return (in_flight or 0) < (self._default_quota if quota is None else quota)
 
 
-def _put_in_flight(job: Job) -> AnalyzeRequested:
-    """Count one more send of the Job's step; send the request once this is committed."""
-    job.state = JobState.ANALYZING
+def _put_in_flight(job: Job) -> StepRequest:
+    """Count one more send of the Job's next step; send the request once this is committed."""
+    state = JobState.TRANSCRIBING if job.language is None else JobState.ANALYZING
+    job.sends = job.sends + 1 if job.state is state else 1
+    job.state = state
     job.sent_at = func.now()
-    job.sends += 1
+    if job.language is None:
+        return TranscribeRequested.model_validate(
+            {
+                "job_id": job.id,
+                "tenant_id": job.tenant_id,
+                "audio_uri": job.audio_uri,
+                "options": job.transcribe_options,
+            }
+        )
     return AnalyzeRequested(
         job_id=job.id,
         tenant_id=job.tenant_id,
         language=job.language,
         analyses=[Analysis(a) for a in job.analyses],
+        # Text alone: the Analyzer needs no times, Speakers or words.
         segments=[contracts.Segment(index=s.index, text=s.text) for s in job.segments],
     )
 
 
+def _store_transcript(job: Job, transcript: TranscriptReady) -> None:
+    """Give the Job its Transcript, and end it when no Analyzer can label it."""
+    job.language = transcript.language
+    job.segments = [
+        Segment(
+            index=s.index,
+            text=s.text,
+            start=s.start,
+            end=s.end,
+            speaker=s.speaker,
+            words=[word.model_dump(mode="json") for word in s.words],
+        )
+        for s in transcript.segments
+    ]
+    if not transcript.segments:
+        job.state = JobState.DONE  # nobody speaks in the audio
+    elif transcript.language not in get_args(Language):
+        job.state = JobState.FAILED
+        job.error = f"No Analysis is available for language '{transcript.language}'"
+
+
+def _payload(message: TranscriptReady | AnalysisReady | StepFailed) -> dict[str, Any]:
+    """What `step_results` keeps of a message. Of a Transcript, only its metadata: its Segments
+    have their own rows, and its Speakers' embeddings are biometric data (ADR-0013), which must
+    not stay in a second place that deleting a Voice does not reach.
+    """
+    transcript = {"segments", "speaker_embeddings"}
+    return message.model_dump(
+        mode="json",
+        exclude=transcript if isinstance(message, TranscriptReady) else None,
+    )
+
+
 def _lost(job: Job) -> StepFailed:
+    step, name = _STEPS[job.state]
     return StepFailed(
         job_id=job.id,
         tenant_id=job.tenant_id,
-        step=Step.ANALYZE,
-        error=f"Analysis did not finish after {job.sends} attempts",
+        step=step,
+        error=f"{name} did not finish after {job.sends} attempts",
         permanent=False,
     )

@@ -3,7 +3,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Text, func
+from sqlalchemy import DateTime, Enum, Float, ForeignKey, Index, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -16,6 +16,7 @@ class JobState(StrEnum):
     """Where a Job is in its lifecycle; `jobs_api.lifecycle` owns the transitions (ADR-0002)."""
 
     PENDING = "pending"
+    TRANSCRIBING = "transcribing"
     ANALYZING = "analyzing"
     DONE = "done"
     FAILED = "failed"
@@ -34,7 +35,11 @@ class Job(Base):
     state: Mapped[JobState] = mapped_column(
         Enum(JobState, native_enum=False, values_callable=_values)
     )
-    language: Mapped[str]
+    # None until an audio Job is transcribed, which detects it.
+    language: Mapped[str | None]
+    # Only audio Jobs have these: where the audio is (ADR-0005) and its `TranscribeOptions`.
+    audio_uri: Mapped[str | None]
+    transcribe_options: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     analyses: Mapped[list[str]] = mapped_column(
         JSONB
@@ -68,7 +73,11 @@ class Segment(Base):
     job_id: Mapped[UUID] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
     index: Mapped[int] = mapped_column(primary_key=True)
     text: Mapped[str] = mapped_column(Text)
-    speaker: Mapped[str | None]  # None in text Jobs and without diarization (ADR-0008)
+    # None in text Jobs, and the Speaker also without diarization (ADR-0008).
+    start: Mapped[float | None] = mapped_column(Float)
+    end: Mapped[float | None] = mapped_column(Float)
+    speaker: Mapped[str | None]
+    words: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
 
 
 class StepResult(Base):

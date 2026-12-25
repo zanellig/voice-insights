@@ -13,13 +13,22 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # The Celery task that consumes each message (ADR-0014). Renaming one, or a queue, strands the
 # messages already in Redis and needs both sides deployed together.
+TRANSCRIBE_TASK = "transcriber.transcribe"  # TranscribeRequested
 ANALYZE_TASK = "analyzer.analyze"  # AnalyzeRequested
-STORE_RESULT_TASK = "jobs_api.store_result"  # AnalysisReady, StepFailed
+STORE_RESULT_TASK = (
+    "jobs_api.store_result"  # TranscriptReady, AnalysisReady, StepFailed
+)
+
+TRANSCRIBE_QUEUE = "transcribe"
 RESULTS_QUEUE = "results"  # every worker publishes here; the Jobs API consumes it
 
 
+# The languages with an Analyzer, each on its own queue (ADR-0007).
+Language = Literal["es", "en", "it", "pt"]
+
+
 def analyze_queue(language: str) -> str:
-    """The queue of the Analyzer that serves `language` (ADR-0007)."""
+    """The queue of the Analyzer that serves `language`, one of `Language`."""
     return f"analyze.{language}"
 
 
@@ -216,11 +225,14 @@ __all__ = [
     "ANALYZE_TASK",
     "RESULTS_QUEUE",
     "STORE_RESULT_TASK",
+    "TRANSCRIBE_QUEUE",
+    "TRANSCRIBE_TASK",
     "Analysis",
     "AnalysisReady",
     "AnalysisResult",
     "AnalyzeRequested",
     "Entity",
+    "Language",
     "MultiLabelResult",
     "NerResult",
     "PosResult",
