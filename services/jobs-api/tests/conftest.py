@@ -24,6 +24,7 @@ from jobs_api.http import app
 from jobs_api.results import app as results_app
 from jobs_api.settings import load
 
+from .harness import Harness
 from .support import FakeSentiment, TenantClient
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
@@ -109,6 +110,13 @@ def new_tenant(
         return TenantClient(stack, name)
 
     return create
+
+
+@pytest.fixture
+def jobs(stack: TestClient, sessions: sessionmaker[Session]) -> Harness:
+    """A Tenant of its own, whose step messages the test delivers itself."""
+    del stack  # only for its migrated database
+    return Harness(sessions)
 
 
 @pytest.fixture

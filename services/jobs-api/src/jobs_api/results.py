@@ -9,7 +9,13 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from contracts import RESULTS_QUEUE, STORE_RESULT_TASK, AnalysisReady, StepFailed
+from contracts import (
+    RESULTS_QUEUE,
+    STORE_RESULT_TASK,
+    AnalysisReady,
+    StepFailed,
+    TranscriptReady,
+)
 from jobs_api import db
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.lifecycle import Lifecycle
@@ -23,8 +29,10 @@ lifecycle = Lifecycle(
     default_quota=settings.default_tenant_quota,
 )
 
-# Unambiguous: both models forbid the fields only the other one has.
-RESULT = TypeAdapter[AnalysisReady | StepFailed](AnalysisReady | StepFailed)
+# Unambiguous: each model forbids the fields only another one has.
+RESULT = TypeAdapter[TranscriptReady | AnalysisReady | StepFailed](
+    TranscriptReady | AnalysisReady | StepFailed
+)
 
 RESEND_UNANSWERED_TASK = "jobs_api.resend_unanswered"
 app.conf.beat_schedule = {

@@ -6,7 +6,14 @@ import logging
 from celery import Celery
 from kombu.exceptions import OperationalError
 
-from contracts import ANALYZE_TASK, AnalyzeRequested, analyze_queue
+from contracts import (
+    ANALYZE_TASK,
+    TRANSCRIBE_QUEUE,
+    TRANSCRIBE_TASK,
+    AnalyzeRequested,
+    TranscribeRequested,
+    analyze_queue,
+)
 
 log = logging.getLogger(__name__)
 
@@ -30,17 +37,20 @@ def celery_app(broker_url: str) -> Celery:
 
 
 class CelerySender:
-    """Sends each `AnalyzeRequested` to the Analyzer of its language."""
+    """Sends audio to the Transcriber, and Segments to the Analyzer of their language."""
 
     def __init__(self, app: Celery):
         self._app = app
 
-    def send(self, request: AnalyzeRequested) -> None:
+    def send(self, request: TranscribeRequested | AnalyzeRequested) -> None:
+        match request:
+            case TranscribeRequested():
+                task, queue = TRANSCRIBE_TASK, TRANSCRIBE_QUEUE
+            case AnalyzeRequested():
+                task, queue = ANALYZE_TASK, analyze_queue(request.language)
         try:
             self._app.send_task(
-                ANALYZE_TASK,
-                args=[request.model_dump(mode="json")],
-                queue=analyze_queue(request.language),
+                task, args=[request.model_dump(mode="json")], queue=queue
             )
         except OperationalError:
             log.exception("Job %s: broker unreachable, step not sent", request.job_id)

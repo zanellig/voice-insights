@@ -9,6 +9,8 @@ from contracts import (
     ANALYZE_TASK,
     RESULTS_QUEUE,
     STORE_RESULT_TASK,
+    TRANSCRIBE_QUEUE,
+    TRANSCRIBE_TASK,
     Analysis,
     AnalysisReady,
     AnalyzeRequested,
@@ -178,11 +180,16 @@ def test_message_rejects_a_job_id_that_is_not_a_uuid():
 
 def test_wire_names_do_not_change_by_accident():
     """Messages already in Redis carry these names, so a rename needs a planned deploy."""
-    assert (ANALYZE_TASK, STORE_RESULT_TASK) == (
+    assert (TRANSCRIBE_TASK, ANALYZE_TASK, STORE_RESULT_TASK) == (
+        "transcriber.transcribe",
         "analyzer.analyze",
         "jobs_api.store_result",
     )
-    assert (RESULTS_QUEUE, analyze_queue("es")) == ("results", "analyze.es")
+    assert (TRANSCRIBE_QUEUE, analyze_queue("es"), RESULTS_QUEUE) == (
+        "transcribe",
+        "analyze.es",
+        "results",
+    )
 
 
 BLOCK_TORCH = """

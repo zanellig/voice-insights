@@ -88,4 +88,10 @@ def test_a_state_is_stored_as_the_text_the_tenant_reads(
 def test_the_api_schema_lists_every_state():
     schema = app.openapi()["components"]["schemas"]["JobState"]
 
-    assert schema["enum"] == ["pending", "analyzing", "done", "failed"]
+    assert schema["enum"] == [
+        "pending",
+        "transcribing",
+        "analyzing",
+        "done",
+        "failed",
+    ]
