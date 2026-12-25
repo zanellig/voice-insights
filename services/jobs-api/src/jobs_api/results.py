@@ -27,17 +27,18 @@ lifecycle = Lifecycle(
 RESULT = TypeAdapter[AnalysisReady | StepFailed](AnalysisReady | StepFailed)
 
 RESEND_UNANSWERED_TASK = "jobs_api.resend_unanswered"
-# A Job is found at most a tenth of its deadline late.
-CHECK_SECONDS = settings.step_deadline_seconds / 10
 app.conf.beat_schedule = {
     "resend-unanswered": {
         "task": RESEND_UNANSWERED_TASK,
-        "schedule": CHECK_SECONDS,
-        # On `results`, a check runs after the results already waiting there. It expires so that
-        # checks do not pile up while no consumer runs.
-        "options": {"queue": RESULTS_QUEUE, "expires": CHECK_SECONDS},
+        # A Job is found at most a tenth of its deadline late, plus the wait in `results`. Checks
+        # must not expire there: behind a long queue, none would ever run.
+        "schedule": settings.step_deadline_seconds / 10,
+        "options": {"queue": RESULTS_QUEUE},
     }
 }
+# Keeps the schedule in memory. The default writes a file to the working directory, which the
+# image's user cannot do; a restart only delays the next check.
+app.conf.beat_scheduler = "celery.beat:Scheduler"
 
 
 @app.task(name=STORE_RESULT_TASK)

@@ -1,11 +1,13 @@
 """Jobs whose step message or result was lost: sent again, then failed (ADR-0027)."""
 
 import os
+import socket
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from pathlib import Path
+from threading import Thread
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,7 +26,7 @@ from contracts import (
     Step,
     StepFailed,
 )
-from jobs_api import http, results
+from jobs_api import broker, http, results
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.db.models import Job, JobState
 from jobs_api.lifecycle import JobView, Lifecycle
@@ -34,6 +36,8 @@ from .support import FakeSentiment, TenantClient, label, poll
 
 DEADLINE = timedelta(hours=2)
 MAX_RESENDS = 2
+# Celery reads the broker's URL from here before it looks at the app's own.
+BROKER_URL = "CELERY_BROKER_WRITE_URL"
 # No process listens here, as when Redis is down.
 DEAD_BROKER = "redis://127.0.0.1:1/0"
 
@@ -137,6 +141,20 @@ def test_a_job_is_sent_again_only_after_its_deadline(jobs: Harness):
     jobs.check()  # its deadline counts from the last send
     assert jobs.sent() == [job_id, job_id]
     assert jobs.outbox.sent[0] == jobs.outbox.sent[1]
+
+
+def test_a_job_from_the_release_that_kept_no_send_time_is_sent_again(jobs: Harness):
+    job_id = jobs.create()
+    with jobs.sessions.begin() as session:
+        session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(sent_at=None, sends=0, created_at=func.now() - DEADLINE * 2)
+        )
+
+    jobs.lose(job_id)
+
+    assert jobs.states(job_id) == [JobState.FAILED]
 
 
 def test_a_crash_between_storing_a_job_and_sending_it(jobs: Harness):
@@ -281,23 +299,51 @@ def request_check() -> None:
     results.app.send_task(results.RESEND_UNANSWERED_TASK, queue=RESULTS_QUEUE)
 
 
-@pytest.mark.usefixtures("model")
 def test_a_job_created_while_the_broker_is_down_completes(
     acme: TenantClient,
+    model: FakeSentiment,
     sessions: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ):
     with monkeypatch.context() as patch:
-        offline = CelerySender(celery_app(DEAD_BROKER))
-        patch.setattr(http, "lifecycle", Lifecycle(sessions, offline, default_quota=4))
+        patch.setenv(BROKER_URL, DEAD_BROKER)
+        offline = celery_app(DEAD_BROKER)
+        assert offline.connection_for_write().port == 1
+        sender = CelerySender(offline)
+        patch.setattr(http, "lifecycle", Lifecycle(sessions, sender, default_quota=4))
         created = acme.create()
     assert acme.read(created.job_id).state == JobState.ANALYZING
+    assert model.calls == []
 
     expire(sessions, created.job_id)
     request_check()
 
     done = acme.wait(created.job_id, lambda j: j.state == JobState.DONE, "to be done")
     assert label(done) == "POS"
+    assert len(model.calls) == 1
+
+
+def test_a_send_gives_up_on_a_broker_that_never_answers(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(broker, "SOCKET_TIMEOUT_SECONDS", 0.2)
+    request = AnalyzeRequested(
+        job_id=uuid4(),
+        tenant_id="acme",
+        language="es",
+        analyses=[Analysis.SENTIMENT],
+        segments=[],
+    )
+    # Accepts connections and reads nothing, as a half-open one looks from this side.
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        url = f"redis://127.0.0.1:{server.getsockname()[1]}/0"
+        monkeypatch.setenv(BROKER_URL, url)
+        send = Thread(
+            target=CelerySender(celery_app(url)).send, args=[request], daemon=True
+        )
+        send.start()
+        send.join(10)
+        assert not send.is_alive()
 
 
 def test_a_job_whose_result_was_never_published_completes(
@@ -338,14 +384,16 @@ def beat(tmp_path: Path) -> Iterator[None]:
             "-A",
             "jobs_api.results",
             "beat",
-            f"--schedule={tmp_path / 'schedule'}",
             "--loglevel=WARNING",
         ],
+        cwd=tmp_path,
         env={**os.environ, "STEP_DEADLINE_SECONDS": "10"},  # noqa: TID251 -- passed on to the child process
     )
     yield
     process.terminate()
     process.wait(10)
+    # The image's user cannot write to its working directory.
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.usefixtures("model", "beat")
