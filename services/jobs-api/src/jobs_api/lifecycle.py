@@ -20,6 +20,7 @@ from contracts import (
     Step,
     StepFailed,
 )
+from jobs_api.aggregates import Aggregates, aggregate
 from jobs_api.db.models import Job, JobState, Segment, StepResult, Tenant
 
 # States whose Job has a message in a queue and counts against its Tenant's quota.
@@ -45,6 +46,7 @@ class JobCreated(BaseModel):
 class SegmentView(BaseModel):
     index: int
     text: str
+    speaker: str | None = None
     results: list[AnalysisResult]
 
 
@@ -55,6 +57,7 @@ class JobView(BaseModel):
     state: JobState
     language: str
     segments: list[SegmentView]
+    aggregates: Aggregates
     warnings: list[str]
     error: str | None = None
 
@@ -78,7 +81,8 @@ class Lifecycle:
         self, tenant: str, texts: list[str], lang: str, analyses: list[Analysis]
     ) -> JobCreated:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
-        (ADR-0006), or keep it `pending` while the Tenant is at its quota.
+        (ADR-0006), or keep it `pending` while the Tenant is at its quota. An Analysis asked for
+        twice runs once.
         """
         request = None
         with self._sessions.begin() as session:
@@ -86,7 +90,7 @@ class Lifecycle:
                 tenant_id=tenant,
                 state=JobState.PENDING,
                 language=lang,
-                analyses=[a.value for a in analyses],
+                analyses=[a.value for a in dict.fromkeys(analyses)],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
             session.add(job)
@@ -99,7 +103,7 @@ class Lifecycle:
         return created
 
     def read_job(self, tenant: str, job_id: UUID) -> JobView | None:
-        """The Job with its per-Segment results, or None when this Tenant has no such Job."""
+        """The Job with its per-Segment results and aggregates, or None when this Tenant has no such Job."""
         with self._sessions() as session:
             job = session.scalar(
                 select(Job).where(Job.id == job_id, Job.tenant_id == tenant)
@@ -114,16 +118,21 @@ class Lifecycle:
             results = (
                 {s.index: s.results for s in analysis.segments} if analysis else {}
             )
+            segments = [
+                SegmentView(
+                    index=s.index,
+                    text=s.text,
+                    speaker=s.speaker,
+                    results=results.get(s.index, []),
+                )
+                for s in job.segments
+            ]
             return JobView(
                 job_id=job.id,
                 state=job.state,
                 language=job.language,
-                segments=[
-                    SegmentView(
-                        index=s.index, text=s.text, results=results.get(s.index, [])
-                    )
-                    for s in job.segments
-                ],
+                segments=segments,
+                aggregates=aggregate((s.speaker, s.results) for s in segments),
                 warnings=analysis.warnings if analysis else [],
                 error=job.error,
             )

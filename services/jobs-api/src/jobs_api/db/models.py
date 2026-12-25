@@ -71,6 +71,7 @@ class Segment(Base):
     job_id: Mapped[UUID] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
     index: Mapped[int] = mapped_column(primary_key=True)
     text: Mapped[str] = mapped_column(Text)
+    speaker: Mapped[str | None]  # None in text Jobs and without diarization (ADR-0008)
 
 
 class StepResult(Base):
