@@ -15,9 +15,16 @@ from pydantic import BaseModel, ValidationError
 
 from analyzer import Analyzer
 from analyzer.settings import load as load_settings
-from contracts import AnalysisReady, AnalyzeRequested, Step, StepFailed
+from contracts import (
+    ANALYZE_TASK,
+    RESULTS_QUEUE,
+    STORE_RESULT_TASK,
+    AnalysisReady,
+    AnalyzeRequested,
+    Step,
+    StepFailed,
+)
 
-STORE_RESULT = "jobs_api.store_result"
 # Stands in for a missing or invalid tenant_id, which is for logging only.
 UNKNOWN_TENANT = "unknown"
 MAX_RETRIES = 3
@@ -32,7 +39,7 @@ app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     task_ignore_result=True,
-    task_routes={STORE_RESULT: {"queue": "results"}},
+    task_routes={STORE_RESULT_TASK: {"queue": RESULTS_QUEUE}},
 )
 
 
@@ -54,7 +61,7 @@ def parse(message: dict[str, Any]) -> AnalyzeRequested:
 
 def publish(message: BaseModel) -> None:
     # shortcut: a failed send is still acked and the Job stays analyzing; add a Job timeout if seen.
-    app.send_task(STORE_RESULT, args=[message.model_dump(mode="json")])
+    app.send_task(STORE_RESULT_TASK, args=[message.model_dump(mode="json")])
 
 
 def failed(message: dict[str, Any], error: Exception, permanent: bool) -> StepFailed:
@@ -76,7 +83,7 @@ def failed(message: dict[str, Any], error: Exception, permanent: bool) -> StepFa
 
 
 # Quoted: Task is generic only in celery-types, not at runtime.
-@app.task(name="analyzer.analyze", bind=True, max_retries=MAX_RETRIES)
+@app.task(name=ANALYZE_TASK, bind=True, max_retries=MAX_RETRIES)
 def analyze_job(self: "Task[..., None]", message: dict[str, Any]) -> None:
     try:
         request = parse(message)

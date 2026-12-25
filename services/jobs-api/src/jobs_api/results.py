@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from contracts import AnalysisReady, StepFailed
+from contracts import STORE_RESULT_TASK, AnalysisReady, StepFailed
 from jobs_api import db
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.lifecycle import Lifecycle
@@ -25,6 +25,6 @@ lifecycle = Lifecycle(
 RESULT = TypeAdapter[AnalysisReady | StepFailed](AnalysisReady | StepFailed)
 
 
-@app.task(name="jobs_api.store_result")
+@app.task(name=STORE_RESULT_TASK)
 def store_result(message: dict[str, Any]) -> None:
     lifecycle.record_result(RESULT.validate_python(message))

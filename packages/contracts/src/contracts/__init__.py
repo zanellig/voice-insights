@@ -1,7 +1,8 @@
-"""Messages the Jobs API and the workers exchange, one per step of a Job.
+"""Messages the Jobs API and the workers exchange, one per step of a Job, and the names of the
+tasks and queues that carry them.
 
-Plain Pydantic data with no ML imports (ADR-0001): validation only, unknown
-fields rejected.
+Plain Pydantic data and strings, with no ML or Celery imports (ADR-0001): validation only,
+unknown fields rejected.
 """
 
 from enum import StrEnum
@@ -9,6 +10,18 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+# The Celery task that consumes each message (ADR-0014). Renaming one, or a queue, strands the
+# messages already in Redis and needs both sides deployed together.
+ANALYZE_TASK = "analyzer.analyze"  # AnalyzeRequested
+STORE_RESULT_TASK = "jobs_api.store_result"  # AnalysisReady, StepFailed
+RESULTS_QUEUE = "results"  # every worker publishes here; the Jobs API consumes it
+
+
+def analyze_queue(language: str) -> str:
+    """The queue of the Analyzer that serves `language` (ADR-0007)."""
+    return f"analyze.{language}"
+
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 Seconds = Annotated[float, Field(ge=0)]
@@ -200,6 +213,9 @@ class StepFailed(_Message):
 
 
 __all__ = [
+    "ANALYZE_TASK",
+    "RESULTS_QUEUE",
+    "STORE_RESULT_TASK",
     "Analysis",
     "AnalysisReady",
     "AnalysisResult",
@@ -218,4 +234,5 @@ __all__ = [
     "TranscribeRequested",
     "TranscriptReady",
     "Word",
+    "analyze_queue",
 ]
