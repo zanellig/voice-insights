@@ -104,7 +104,20 @@ def test_an_analysis_that_found_nothing_has_no_dominant_label():
 def test_analyses_that_label_tokens_have_no_aggregate():
     pos = PosResult(analysis=Analysis.POS, tokens=["hola"], labels=["INTJ"])
 
-    assert aggregate([("SPEAKER_00", [pos])]).job == {}
+    aggregates = aggregate([("SPEAKER_00", [pos])])
+
+    assert (aggregates.job, aggregates.speakers) == ({}, {})
+
+
+def test_a_speaker_without_results_yet_has_no_entry():
+    assert aggregate([("SPEAKER_00", [])]).speakers == {}
+
+
+def test_a_segment_counts_once_when_an_analysis_ran_twice():
+    aggregates = aggregate([("SPEAKER_00", [sentiment("POS"), sentiment("POS")])])
+
+    assert aggregates.job[SENTIMENT].counts == {"POS": 1}
+    assert aggregates.speakers["SPEAKER_00"][SENTIMENT].counts == {"POS": 1}
 
 
 def done(job: JobView) -> bool:

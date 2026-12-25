@@ -97,14 +97,15 @@ class Lifecycle:
         self, tenant: str, texts: list[str], lang: str, analyses: list[Analysis]
     ) -> JobCreated:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
-        (ADR-0006), or keep it `pending` while the Tenant is at its quota.
+        (ADR-0006), or keep it `pending` while the Tenant is at its quota. An Analysis asked for
+        twice runs once.
         """
         return self._create(
             Job(
                 tenant_id=tenant,
                 state=JobState.PENDING,
                 language=lang,
-                analyses=[a.value for a in analyses],
+                analyses=[a.value for a in dict.fromkeys(analyses)],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
         )
@@ -125,7 +126,7 @@ class Lifecycle:
                 state=JobState.PENDING,
                 audio_uri=audio_uri,
                 transcribe_options=options.model_dump(mode="json"),
-                analyses=[a.value for a in analyses],
+                analyses=[a.value for a in dict.fromkeys(analyses)],
             )
         )
 
@@ -234,10 +235,12 @@ class Lifecycle:
         A Job already sent again `max_resends` times fails instead, as a `StepFailed` would
         fail it. Several processes may run this at once: each Job is sent by one of them.
         """
-        overdue = Job.state.in_(IN_FLIGHT) & (Job.sent_at < func.now() - deadline)
+        # A process still on the release before migration 0004 leaves no `sent_at`.
+        last_sent = func.coalesce(Job.sent_at, Job.created_at)
+        overdue = Job.state.in_(IN_FLIGHT) & (last_sent < func.now() - deadline)
         with self._sessions() as session:
             job_ids = session.scalars(
-                select(Job.id).where(overdue).order_by(Job.sent_at)
+                select(Job.id).where(overdue).order_by(last_sent)
             ).all()
         for job_id in job_ids:
             with self._sessions.begin() as session:
