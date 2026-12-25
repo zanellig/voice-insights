@@ -10,11 +10,21 @@ from contracts import ANALYZE_TASK, AnalyzeRequested, analyze_queue
 
 log = logging.getLogger(__name__)
 
+# Without one, a send waits forever on a Redis that keeps the connection open and never answers.
+# Consumers wait up to 1 s for a message (kombu's `brpop_timeout`), so keep it well above that.
+SOCKET_TIMEOUT_SECONDS = 5.0
+
 
 def celery_app(broker_url: str) -> Celery:
     app = Celery("jobs_api", broker=broker_url)
     app.conf.update(
-        task_acks_late=True, worker_prefetch_multiplier=1, task_ignore_result=True
+        task_acks_late=True,
+        worker_prefetch_multiplier=1,
+        task_ignore_result=True,
+        broker_transport_options={
+            "socket_timeout": SOCKET_TIMEOUT_SECONDS,
+            "socket_connect_timeout": SOCKET_TIMEOUT_SECONDS,
+        },
     )
     return app
 

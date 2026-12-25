@@ -9,8 +9,8 @@ Cada paso se envía después del commit, y entre ese commit y el resultado guard
 
 ## Consequences
 
-- El plazo es de 2 h por defecto (`STEP_DEADLINE_SECONDS`), mayor que el `visibility_timeout` de 1 h (ADR-0019): primero Redis vuelve a entregar el mensaje de un worker caído y recién después interviene el Jobs API. Los reenvíos se configuran con `MAX_RESENDS`.
-- `failed` es definitivo. Si el resultado llega después, se descarta, como cualquier segundo mensaje de un paso (ADR-0010).
+- El plazo es de 2 h por defecto (`STEP_DEADLINE_SECONDS`), mayor que el `visibility_timeout` de 1 h (ADR-0019). Son dos relojes independientes: el de Redis corre desde que un worker toma el mensaje y el del Jobs API desde que lo envía. Si el mensaje esperó en la cola, pueden actuar los dos, y la segunda respuesta se ignora. Los reenvíos se configuran con `MAX_RESENDS`.
+- `failed` es definitivo. Gana lo primero que se guarda, el resultado o la falla. Lo que llega después se descarta, como cualquier segundo mensaje de un paso (ADR-0010), aunque ya estuviera esperando en `results`: con varios consumidores, el orden de la cola no garantiza el orden en que se guarda.
 - El plazo no distingue un mensaje perdido de uno que todavía espera en la cola. Si una cola tarda más de 8 h en vaciarse (el envío y los 3 reenvíos), los Jobs que esperan fallan sin haberse procesado. El cupo por Tenant acota la cola, y el plazo se sube si hace falta.
 - Un broker caído no hace fallar `POST /jobs`: el Job ya está guardado, así que el Tenant recibe su `job_id` y el Job se envía cuando vence el plazo.
 - El Jobs API suma un proceso `beat` de Celery, uno solo por despliegue. Si hubiera dos, cada Job lo reenvía uno de ellos.
