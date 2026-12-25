@@ -59,6 +59,16 @@ def test_job_runs_the_analyses_it_asks_for(tenant: Tenants):
     assert acme.post(["Me encanta!"], analyses=[]).status_code == 422
 
 
+def test_an_analysis_asked_for_twice_runs_once(tenant: Tenants, model: FakeSentiment):
+    acme = tenant("acme")
+
+    created = acme.create(analyses=[Analysis.SENTIMENT, Analysis.SENTIMENT])
+
+    job = acme.wait(created.job_id, done, "to be done")
+    assert [r.analysis for r in job.segments[0].results] == [Analysis.SENTIMENT]
+    assert len(model.calls) == 1
+
+
 @pytest.mark.usefixtures("model")
 def test_a_state_is_stored_as_the_text_the_tenant_reads(
     tenant: Tenants, sessions: sessionmaker[Session]

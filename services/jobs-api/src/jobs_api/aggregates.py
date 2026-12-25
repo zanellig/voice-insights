@@ -36,12 +36,13 @@ def aggregate(
     job: dict[Analysis, list[_Labels]] = {}
     speakers: dict[str, dict[Analysis, list[_Labels]]] = {}
     for speaker, results in segments:
-        groups = [job] if speaker is None else [job, speakers.setdefault(speaker, {})]
-        for result in results:
-            labels = _labels(result)
-            if labels is not None:
-                for group in groups:
-                    group.setdefault(result.analysis, []).append(labels)
+        # By Analysis: a Segment counts once even if one ran over it twice.
+        for analysis, labels in {r.analysis: _labels(r) for r in results}.items():
+            if labels is None:
+                continue
+            job.setdefault(analysis, []).append(labels)
+            if speaker is not None:
+                speakers.setdefault(speaker, {}).setdefault(analysis, []).append(labels)
     return Aggregates(
         job=_summaries(job),
         speakers={name: _summaries(group) for name, group in speakers.items()},

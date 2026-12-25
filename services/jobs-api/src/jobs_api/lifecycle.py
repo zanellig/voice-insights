@@ -81,7 +81,8 @@ class Lifecycle:
         self, tenant: str, texts: list[str], lang: str, analyses: list[Analysis]
     ) -> JobCreated:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
-        (ADR-0006), or keep it `pending` while the Tenant is at its quota.
+        (ADR-0006), or keep it `pending` while the Tenant is at its quota. An Analysis asked for
+        twice runs once.
         """
         request = None
         with self._sessions.begin() as session:
@@ -89,7 +90,7 @@ class Lifecycle:
                 tenant_id=tenant,
                 state=JobState.PENDING,
                 language=lang,
-                analyses=[a.value for a in analyses],
+                analyses=[a.value for a in dict.fromkeys(analyses)],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
             session.add(job)
