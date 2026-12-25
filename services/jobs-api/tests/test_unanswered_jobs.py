@@ -152,9 +152,9 @@ def test_a_job_from_the_release_that_kept_no_send_time_is_sent_again(jobs: Harne
             .values(sent_at=None, sends=0, created_at=func.now() - DEADLINE * 2)
         )
 
-    jobs.lose(job_id)
+    jobs.check()
 
-    assert jobs.states(job_id) == [JobState.FAILED]
+    assert jobs.sent() == [job_id, job_id]
 
 
 def test_a_crash_between_storing_a_job_and_sending_it(jobs: Harness):
