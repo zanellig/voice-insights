@@ -32,7 +32,10 @@ class Job(Base):
     tenant_id: Mapped[str]
     # Text in the database: a new state needs no migration.
     state: Mapped[JobState] = mapped_column(
-        Enum(JobState, native_enum=False, values_callable=_values)
+        # Without `validate_strings`, SQLAlchemy would write any other string as it is.
+        Enum(
+            JobState, native_enum=False, values_callable=_values, validate_strings=True
+        )
     )
     language: Mapped[str]
     error: Mapped[str | None] = mapped_column(Text)
