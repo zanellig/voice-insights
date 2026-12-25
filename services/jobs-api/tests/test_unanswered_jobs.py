@@ -6,14 +6,11 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-<<<<<<< HEAD
-=======
 from threading import Thread
-from uuid import UUID, uuid4
->>>>>>> feat/aggregates-on-read
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from analyzer import worker
@@ -21,6 +18,7 @@ from contracts import (
     RESULTS_QUEUE,
     Analysis,
     AnalysisReady,
+    AnalyzeRequested,
     Step,
     StepFailed,
 )
@@ -30,16 +28,11 @@ from jobs_api.db.models import Job, JobState
 from jobs_api.lifecycle import Lifecycle
 from jobs_api.settings import load
 
-from .harness import Crash, Harness, Outbox, expire, ready
+from .harness import DEADLINE, Crash, Harness, Outbox, expire, ready
 from .support import FakeSentiment, TenantClient, label, poll
 
-<<<<<<< HEAD
-=======
-DEADLINE = timedelta(hours=2)
-MAX_RESENDS = 2
 # Celery reads the broker's URL from here before it looks at the app's own.
 BROKER_URL = "CELERY_BROKER_WRITE_URL"
->>>>>>> feat/aggregates-on-read
 # No process listens here, as when Redis is down.
 DEAD_BROKER = "redis://127.0.0.1:1/0"
 
