@@ -125,7 +125,7 @@ class Lifecycle:
                 state=JobState.PENDING,
                 audio_uri=audio_uri,
                 transcribe_options=options.model_dump(mode="json"),
-                analyses=[a.value for a in dict.fromkeys(analyses)],
+                analyses=[a.value for a in analyses],
             )
         )
 
@@ -302,7 +302,7 @@ def _put_in_flight(job: Job) -> StepRequest:
 
 
 def _store_transcript(job: Job, transcript: TranscriptReady) -> None:
-    """Give the Job its Transcript, and end it when no Analyzer can label it."""
+    """Give the Job its Transcript, and fail it when no Analyzer serves its language (ADR-0010)."""
     job.language = transcript.language
     job.segments = [
         Segment(
@@ -315,9 +315,7 @@ def _store_transcript(job: Job, transcript: TranscriptReady) -> None:
         )
         for s in transcript.segments
     ]
-    if not transcript.segments:
-        job.state = JobState.DONE  # nobody speaks in the audio
-    elif transcript.language not in get_args(Language):
+    if transcript.language not in get_args(Language):
         job.state = JobState.FAILED
         job.error = f"No Analysis is available for language '{transcript.language}'"
 

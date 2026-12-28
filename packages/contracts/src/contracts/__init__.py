@@ -15,9 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # messages already in Redis and needs both sides deployed together.
 TRANSCRIBE_TASK = "transcriber.transcribe"  # TranscribeRequested
 ANALYZE_TASK = "analyzer.analyze"  # AnalyzeRequested
-STORE_RESULT_TASK = (
-    "jobs_api.store_result"  # TranscriptReady, AnalysisReady, StepFailed
-)
+STORE_RESULT_TASK = "jobs_api.store_result"  # what every worker answers
 
 TRANSCRIBE_QUEUE = "transcribe"
 RESULTS_QUEUE = "results"  # every worker publishes here; the Jobs API consumes it

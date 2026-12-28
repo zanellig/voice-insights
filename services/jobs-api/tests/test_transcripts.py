@@ -11,6 +11,7 @@ from contracts import (
     TRANSCRIBE_QUEUE,
     TRANSCRIBE_TASK,
     Analysis,
+    AnalysisReady,
     AnalyzeRequested,
     Segment,
     SpeakerEmbedding,
@@ -145,14 +146,16 @@ def test_a_language_without_an_analyzer_fails_the_job_and_keeps_its_transcript(
     assert jobs.sent() == [job_id]
 
 
-def test_an_audio_where_nobody_speaks_is_done_without_an_analysis(jobs: Harness):
+def test_an_audio_where_nobody_speaks_ends_without_segments(jobs: Harness):
     job_id = jobs.create_audio()
 
     jobs.lifecycle.record_result(transcript(job_id, segments=[]))
+    jobs.lifecycle.record_result(
+        AnalysisReady(job_id=job_id, tenant_id=jobs.tenant, segments=[])
+    )
 
     job = jobs.read(job_id)
     assert (job.state, job.segments, job.error) == (JobState.DONE, [], None)
-    assert jobs.sent() == [job_id]
 
 
 def test_each_step_has_its_own_resends(jobs: Harness):
