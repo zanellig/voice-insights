@@ -316,6 +316,12 @@ def test_beat_has_the_consumer_check(
     acme.wait(lost.job_id, lambda j: j.state == JobState.DONE, "to be done")
 
 
+def test_a_check_does_not_expire_while_it_waits_behind_other_results():
+    [check] = results.app.conf.beat_schedule.values()
+
+    assert check["options"] == {"queue": RESULTS_QUEUE}
+
+
 def test_deadline_and_resends_come_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ):

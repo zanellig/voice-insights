@@ -3,11 +3,12 @@
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
+from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import Session, sessionmaker
 
 from contracts import Analysis
-from jobs_api.db.models import JobState
+from jobs_api.db.models import Job, JobState
 from jobs_api.http import app
 from jobs_api.lifecycle import JobView
 
@@ -59,14 +60,14 @@ def test_job_runs_the_analyses_it_asks_for(tenant: Tenants):
     assert acme.post(["Me encanta!"], analyses=[]).status_code == 422
 
 
-def test_an_analysis_asked_for_twice_runs_once(tenant: Tenants, model: FakeSentiment):
+@pytest.mark.usefixtures("model")
+def test_an_analysis_asked_for_twice_counts_each_segment_once(tenant: Tenants):
     acme = tenant("acme")
 
     created = acme.create(analyses=[Analysis.SENTIMENT, Analysis.SENTIMENT])
 
     job = acme.wait(created.job_id, done, "to be done")
-    assert [r.analysis for r in job.segments[0].results] == [Analysis.SENTIMENT]
-    assert len(model.calls) == 1
+    assert job.aggregates.job[Analysis.SENTIMENT].counts == {"POS": 1}
 
 
 @pytest.mark.usefixtures("model")
@@ -83,6 +84,12 @@ def test_a_state_is_stored_as_the_text_the_tenant_reads(
             text("SELECT state FROM jobs WHERE id = :id"), {"id": created.job_id}
         )
     assert stored == "done"
+
+
+@pytest.mark.usefixtures("stack")
+def test_a_string_that_is_no_state_is_not_written(sessions: sessionmaker[Session]):
+    with sessions() as session, pytest.raises(StatementError, match="analysing"):
+        session.execute(update(Job).values(state="analysing"))
 
 
 def test_the_api_schema_lists_every_state():

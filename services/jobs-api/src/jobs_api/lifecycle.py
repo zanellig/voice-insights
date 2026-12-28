@@ -97,15 +97,14 @@ class Lifecycle:
         self, tenant: str, texts: list[str], lang: str, analyses: list[Analysis]
     ) -> JobCreated:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
-        (ADR-0006), or keep it `pending` while the Tenant is at its quota. An Analysis asked for
-        twice runs once.
+        (ADR-0006), or keep it `pending` while the Tenant is at its quota.
         """
         return self._create(
             Job(
                 tenant_id=tenant,
                 state=JobState.PENDING,
                 language=lang,
-                analyses=[a.value for a in dict.fromkeys(analyses)],
+                analyses=[a.value for a in analyses],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
         )
