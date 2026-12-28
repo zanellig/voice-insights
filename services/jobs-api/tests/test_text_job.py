@@ -3,11 +3,12 @@
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
+from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import Session, sessionmaker
 
 from contracts import Analysis
-from jobs_api.db.models import JobState
+from jobs_api.db.models import Job, JobState
 from jobs_api.http import app
 from jobs_api.lifecycle import JobView
 
@@ -73,6 +74,12 @@ def test_a_state_is_stored_as_the_text_the_tenant_reads(
             text("SELECT state FROM jobs WHERE id = :id"), {"id": created.job_id}
         )
     assert stored == "done"
+
+
+@pytest.mark.usefixtures("stack")
+def test_a_string_that_is_no_state_is_not_written(sessions: sessionmaker[Session]):
+    with sessions() as session, pytest.raises(StatementError, match="analysing"):
+        session.execute(update(Job).values(state="analysing"))
 
 
 def test_the_api_schema_lists_every_state():
