@@ -89,7 +89,8 @@ def _nearest(
     session: Session, tenant: str, vector: list[float]
 ) -> tuple[UUID, float] | None:
     """The Tenant's Voice with the stored embedding most similar to `vector`, and how similar."""
-    # Without it, the index stops after its nearest candidates, which may all be of other Tenants.
+    # Before pgvector 1.0 this is off, and the index stops after its nearest candidates, which may
+    # all be of other Tenants.
     session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
     distance = VoiceEmbedding.embedding.cosine_distance(vector)
     row = session.execute(

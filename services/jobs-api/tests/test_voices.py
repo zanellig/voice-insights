@@ -127,11 +127,10 @@ def test_closer_embeddings_of_another_tenant_hide_none_of_ours(
             )
             for _ in range(200)
         )
-    # A table this small would be sorted instead of searched through its index.
-    engine = create_engine(
-        load().database_url,
-        connect_args={"options": "-c enable_seqscan=off -c enable_sort=off"},
-    )
+    # A table this small would be sorted instead of searched through its index. The last option
+    # is the default before pgvector 1.0.
+    options = "-c enable_seqscan=off -c enable_sort=off -c hnsw.iterative_scan=off"
+    engine = create_engine(load().database_url, connect_args={"options": options})
     through_index = Harness(sessionmaker(engine), MATCHING)
     through_index.tenant = jobs.tenant
 
