@@ -102,6 +102,7 @@ source_modules = [
     "jobs_api.db",
     "jobs_api.db.models",
     "jobs_api.lifecycle",
+    "jobs_api.voices",
 ]
 forbidden_modules = ["celery", "fastapi", "starlette"]
 
@@ -117,10 +118,10 @@ source_modules = ["contracts"]
 forbidden_modules = ["analyzer", "jobs_api"]
 
 [[tool.importlinter.contracts]]
-name = "Jobs API transports sit above the lifecycle, which sits above the aggregates, broker and database"
+name = "Jobs API transports sit above the lifecycle, which sits above the aggregates, Voices, broker and database"
 type = "layers"
 containers = ["jobs_api"]
-layers = ["http | results", "lifecycle", "aggregates | broker | db"]
+layers = ["http | results", "lifecycle", "aggregates | voices", "broker | db"]
 
 [[tool.importlinter.contracts]]
 name = "Analyzer worker sits above the model adapters"

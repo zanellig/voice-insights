@@ -27,6 +27,7 @@ lifecycle = Lifecycle(
     sessions=db.sessions(settings.database_url),
     sender=CelerySender(app),
     default_quota=settings.default_tenant_quota,
+    voices=settings.voices,
 )
 
 # Unambiguous: each model forbids the fields only another one has.
