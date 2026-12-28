@@ -109,8 +109,9 @@ def test_the_same_voice_in_two_tenants_is_two_voices(
     assert other.voices["SPEAKER_00"].similarity is None
 
 
+@pytest.mark.parametrize("scanned", [20_000, 1], ids=["iterates", "gives-up"])
 def test_closer_embeddings_of_another_tenant_hide_none_of_ours(
-    jobs: Harness, sessions: sessionmaker[Session]
+    jobs: Harness, sessions: sessionmaker[Session], scanned: int
 ):
     known = hear(jobs, at(20))
     # More than the 40 candidates the index looks at before it filters by Tenant.
@@ -127,9 +128,10 @@ def test_closer_embeddings_of_another_tenant_hide_none_of_ours(
             )
             for _ in range(200)
         )
-    # A table this small would be sorted instead of searched through its index. The last option
-    # is the default before pgvector 1.0.
-    options = "-c enable_seqscan=off -c enable_sort=off -c hnsw.iterative_scan=off"
+    # Postgres would sort a table this small instead of searching through its index.
+    options = (
+        f"-c enable_seqscan=off -c enable_sort=off -c hnsw.max_scan_tuples={scanned}"
+    )
     engine = create_engine(load().database_url, connect_args={"options": options})
     through_index = Harness(sessionmaker(engine), MATCHING)
     through_index.tenant = jobs.tenant

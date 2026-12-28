@@ -89,17 +89,20 @@ def _nearest(
     session: Session, tenant: str, vector: list[float]
 ) -> tuple[UUID, float] | None:
     """The Tenant's Voice with the stored embedding most similar to `vector`, and how similar."""
+    distance = VoiceEmbedding.embedding.cosine_distance(vector).label("distance")
+    ours = select(VoiceEmbedding.voice_id, distance).where(
+        VoiceEmbedding.tenant_id == tenant
+    )
     # Before pgvector 1.0 this is off, and the index stops after its nearest candidates, which may
     # all be of other Tenants.
     session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    distance = VoiceEmbedding.embedding.cosine_distance(vector)
-    row = session.execute(
-        select(VoiceEmbedding.voice_id, 1 - distance)
-        .where(VoiceEmbedding.tenant_id == tenant)
-        .order_by(distance)
-        .limit(1)
-    ).first()
-    return None if row is None else (row[0], row[1])
+    row = session.execute(ours.order_by(distance).limit(1)).first()
+    if row is None:
+        # The index also gives up, with no error, once it runs out of `hnsw.max_scan_tuples` or
+        # memory. Compare all of the Tenant's embeddings; MATERIALIZED keeps the index out of it.
+        every = ours.cte("ours").prefix_with("MATERIALIZED")
+        row = session.execute(select(every).order_by(every.c.distance).limit(1)).first()
+    return None if row is None else (row[0], 1 - row[1])
 
 
 def _remember(
