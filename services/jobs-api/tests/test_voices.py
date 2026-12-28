@@ -146,18 +146,20 @@ def test_a_speaker_with_too_little_speech_gets_no_voice(jobs: Harness):
     assert hear(jobs, at(0), seconds=10).voices["SPEAKER_00"].similarity is None
 
 
+@pytest.mark.usefixtures("stack")
 @pytest.mark.parametrize(("threshold", "same"), [(0.75, True), (0.85, False)])
 def test_the_threshold_decides_what_is_the_same_voice(
-    jobs: Harness, sessions: sessionmaker[Session], threshold: float, same: bool
+    sessions: sessionmaker[Session], threshold: float, same: bool
 ):
     jobs = Harness(sessions, VoiceMatching(threshold=threshold))
     first = hear(jobs, at(0))
     assert (voice(hear(jobs, at(37))) == voice(first)) is same  # similarity 0.8
 
 
+@pytest.mark.usefixtures("stack")
 @pytest.mark.parametrize(("kept", "same"), [(2, True), (1, False)])
 def test_a_voice_matches_by_any_of_its_latest_embeddings(
-    jobs: Harness, sessions: sessionmaker[Session], kept: int, same: bool
+    sessions: sessionmaker[Session], kept: int, same: bool
 ):
     jobs = Harness(sessions, VoiceMatching(threshold=0.9, max_embeddings=kept))
     first = hear(jobs, at(0))
@@ -167,8 +169,9 @@ def test_a_voice_matches_by_any_of_its_latest_embeddings(
     assert (voice(hear(jobs, at(-10))) == voice(first)) is same
 
 
+@pytest.mark.usefixtures("stack")
 def test_without_a_threshold_no_voice_is_recognised_or_stored(
-    jobs: Harness, sessions: sessionmaker[Session]
+    sessions: sessionmaker[Session],
 ):
     jobs = Harness(sessions)
 
