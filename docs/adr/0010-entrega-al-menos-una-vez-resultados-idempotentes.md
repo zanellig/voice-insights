@@ -5,4 +5,5 @@ Toda cola con reintentos puede entregar un mensaje más de una vez, así que el 
 ## Consequences
 
 - Los workers tienen que poder repetir un paso sin efectos externos: solo publican en `results`.
+- Un resultado cuenta solo si su Job está esperando ese paso. El Jobs API lo revisa con el Job bloqueado, antes de guardar nada: un mensaje repetido, adelantado, tardío o enviado al Job equivocado no termina el Job, no revierte una falla y no libera un lugar del cupo. Un Transcript cuyo `tenant_id` no es el de su Job también se ignora.
 - La base exige unicidad sobre `(job_id, paso)`. Eso hace cumplir la regla aunque haya varias réplicas del API consumiendo `results`.

@@ -77,6 +77,9 @@ def stack(
         ]
     )
     try:
+        # Connects the Analyzer to the live Redis for good. It would otherwise do so on its first
+        # message, which may arrive while a test points `CELERY_BROKER_WRITE_URL` elsewhere.
+        assert analyzer_app.producer_pool
         with (
             start_worker(
                 analyzer_app, queues=[analyze_queue("es")], perform_ping_check=False
