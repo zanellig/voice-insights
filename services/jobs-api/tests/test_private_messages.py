@@ -13,8 +13,14 @@ from uuid import uuid4
 
 import pytest
 from kombu.transport import redis
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from jobs_api import results
+from jobs_api.db.models import VoiceEmbedding
+from jobs_api.voices import VoiceMatching
+
+from .harness import Harness
 
 VECTOR = [0.7310731] * 256
 # What is left of one of its numbers where an error text cuts it short.
@@ -97,6 +103,55 @@ def test_an_error_while_storing_does_not_show_its_text(
     assert message["job_id"] in text
     assert "RuntimeError" in text and "ValueError" in text
     assert "in refuse" in text
+
+
+@pytest.mark.parametrize("threshold", [None, 0.9], ids=["off", "on"])
+def test_storing_a_transcript_shows_no_values(
+    jobs: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    threshold: float | None,
+):
+    heard = Harness(jobs.sessions, VoiceMatching(threshold=threshold))
+    monkeypatch.setattr(results, "lifecycle", heard.lifecycle)
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, "sqlalchemy.engine")  # logs every statement
+    job_id = heard.create_audio()
+
+    outcome = results.store_result.apply(
+        (transcript(job_id=str(job_id), tenant_id=heard.tenant),)
+    )
+
+    assert outcome.successful()
+    assert len(heard.read(job_id).voices) == (0 if threshold is None else 1)
+    shown = "\n".join(everything(record) for record in caplog.records)
+    assert "INSERT INTO step_results" in shown
+    assert MARKER not in shown
+
+
+def test_an_error_of_postgres_does_not_show_the_embedding(
+    jobs: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """Of the two texts, SQLAlchemy writes the parameters and Postgres quotes a bad value."""
+    with pytest.raises(IntegrityError) as no_voice, jobs.sessions.begin() as session:
+        session.add(
+            VoiceEmbedding(tenant_id="acme", voice_id=uuid4(), embedding=VECTOR)
+        )
+    assert MARKER not in f"{no_voice.value} {no_voice.value!r}"
+
+    def quote(_: object) -> None:
+        with jobs.sessions() as session:
+            session.execute(
+                text("SELECT CAST(:vector AS vector)"), {"vector": f"{VECTOR} x"}
+            )
+
+    monkeypatch.setattr(results.lifecycle, "record_result", quote)
+    outcome = results.store_result.apply((transcript(),))
+
+    shown = "\n".join(everything(record) for record in caplog.records)
+    assert outcome.failed()
+    assert "DataError from InvalidTextRepresentation" in shown
+    assert MARKER not in shown
 
 
 def test_celery_records_no_message_contents():
