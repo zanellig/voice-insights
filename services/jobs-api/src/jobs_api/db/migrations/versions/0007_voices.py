@@ -39,20 +39,15 @@ def upgrade() -> None:
     op.create_index(
         "ix_voice_embeddings_voice", "voice_embeddings", ["tenant_id", "voice_id"]
     )
-    op.create_index(
-        "ix_voice_embeddings_nearest",
-        "voice_embeddings",
-        ["embedding"],
-        postgresql_using="hnsw",
-        postgresql_ops={"embedding": "vector_cosine_ops"},
-    )
+    op.create_unique_constraint("jobs_tenant_id_id_key", "jobs", ["tenant_id", "id"])
     op.create_table(
         "speaker_voices",
-        sa.Column("job_id", sa.Uuid, sa.ForeignKey("jobs.id"), primary_key=True),
+        sa.Column("job_id", sa.Uuid, primary_key=True),
         sa.Column("speaker", sa.String, primary_key=True),
         sa.Column("tenant_id", sa.String, nullable=False),
         sa.Column("voice_id", sa.Uuid, nullable=False),
         sa.Column("similarity", sa.Float),
+        sa.ForeignKeyConstraint(["tenant_id", "job_id"], ["jobs.tenant_id", "jobs.id"]),
         _voice_of_its_tenant(),
     )
 
@@ -60,5 +55,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Deletes every Voice. The extension stays: this database may use it elsewhere."""
     op.drop_table("speaker_voices")
+    op.drop_constraint("jobs_tenant_id_id_key", "jobs")
     op.drop_table("voice_embeddings")
     op.drop_table("voices")

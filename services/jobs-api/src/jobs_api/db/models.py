@@ -68,7 +68,10 @@ class Job(Base):
     segments: Mapped[list["Segment"]] = relationship(order_by="Segment.index")
     voices: Mapped[list["SpeakerVoice"]] = relationship(order_by="SpeakerVoice.speaker")
 
-    __table_args__ = (Index("ix_jobs_state_sent_at", "state", "sent_at"),)
+    __table_args__ = (
+        Index("ix_jobs_state_sent_at", "state", "sent_at"),
+        UniqueConstraint("tenant_id", "id"),  # for the links to Voices
+    )
 
 
 class Tenant(Base):
@@ -113,8 +116,8 @@ EMBEDDING_SIZE = 256
 class Voice(Base):
     """The same voice across a Tenant's Jobs, without a name (ADR-0013).
 
-    Every row about a Voice carries its Tenant, and references the Voice through both columns, so
-    Postgres refuses a row that mixes two Tenants.
+    Every row about a Voice carries its Tenant, and references the Voice, and the Job if any,
+    together with it, so Postgres refuses a row that mixes two Tenants.
     """
 
     __tablename__ = "voices"
@@ -143,13 +146,8 @@ class VoiceEmbedding(Base):
 
     __table_args__ = (
         _voice_of_its_tenant(),
+        # Not a vector index: it would compare the embeddings of all Tenants (ADR-0028).
         Index("ix_voice_embeddings_voice", "tenant_id", "voice_id"),
-        Index(
-            "ix_voice_embeddings_nearest",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
     )
 
 
@@ -158,11 +156,14 @@ class SpeakerVoice(Base):
 
     __tablename__ = "speaker_voices"
 
-    job_id: Mapped[UUID] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(primary_key=True)
     speaker: Mapped[str] = mapped_column(primary_key=True)
     tenant_id: Mapped[str]
     voice_id: Mapped[UUID]
     # To the closest embedding of the Voice (ADR-0018). None for the Speaker that started it.
     similarity: Mapped[float | None] = mapped_column(Float)
 
-    __table_args__ = (_voice_of_its_tenant(),)
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "job_id"], ["jobs.tenant_id", "jobs.id"]),
+        _voice_of_its_tenant(),
+    )

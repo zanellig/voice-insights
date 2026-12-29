@@ -1,11 +1,12 @@
 """The Voices of each Tenant: recognises the same voice across its Jobs (ADR-0013, ADR-0018)."""
 
 import logging
-from math import isfinite
+from collections import Counter
+from math import hypot, inf
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from contracts import SpeakerEmbedding
@@ -50,13 +51,18 @@ def recognise(
         return
     key = func.hashtext(f"voices:{job.tenant_id}")
     session.execute(select(func.pg_advisory_xact_lock(key)))
+    repeated = {
+        label for label, n in Counter(e.speaker for e in embeddings).items() if n > 1
+    }
     for speaker in embeddings:
         if speaker.seconds < matching.min_seconds:
             continue
-        if not _comparable(speaker.vector):
-            log.error("Job %s: unusable embedding of %s", job.id, speaker.speaker)
+        direction = _direction(speaker.vector)
+        if direction is None or speaker.speaker in repeated:
+            # Neither may lose the Transcript.
+            log.error("Job %s: a Speaker's embedding cannot be used", job.id)
             continue
-        nearest = _nearest(session, job.tenant_id, speaker.vector)
+        nearest = _nearest(session, job.tenant_id, direction)
         if nearest is not None and nearest[1] >= matching.threshold:
             voice_id, similarity = nearest
         else:
@@ -73,35 +79,38 @@ def recognise(
                 similarity=similarity,
             )
         )
-        _remember(
-            session, job.tenant_id, voice_id, speaker.vector, matching.max_embeddings
-        )
+        _remember(session, job.tenant_id, voice_id, direction, matching.max_embeddings)
 
 
-def _comparable(vector: list[float]) -> bool:
-    """Whether the vector has a direction to compare. pyannote returns zeros for a Speaker it
-    could not embed, and another model may return another size; neither may lose the Transcript.
+def _direction(vector: list[float]) -> list[float] | None:
+    """The vector at length 1, which is all that the cosine compares, or None without one.
+
+    pyannote returns zeros for a Speaker it could not embed, and another model may return another
+    size. At length 1 every number fits Postgres's `vector`, which would refuse a larger one with
+    an error that quotes it.
     """
-    return len(vector) == EMBEDDING_SIZE and any(vector) and all(map(isfinite, vector))
+    length = hypot(*vector)
+    if len(vector) != EMBEDDING_SIZE or not 0 < length < inf:
+        return None
+    return [x / length for x in vector]
 
 
 def _nearest(
     session: Session, tenant: str, vector: list[float]
 ) -> tuple[UUID, float] | None:
-    """The Tenant's Voice with the stored embedding most similar to `vector`, and how similar."""
+    """The Tenant's Voice with the stored embedding most similar to `vector`, and how similar.
+
+    Compares every embedding of the Tenant, and no other (ADR-0028). MATERIALIZED picks the
+    Tenant's rows before any is compared, even if someone adds a vector index.
+    """
     distance = VoiceEmbedding.embedding.cosine_distance(vector).label("distance")
-    ours = select(VoiceEmbedding.voice_id, distance).where(
-        VoiceEmbedding.tenant_id == tenant
+    ours = (
+        select(VoiceEmbedding.voice_id, distance)
+        .where(VoiceEmbedding.tenant_id == tenant)
+        .cte("ours")
+        .prefix_with("MATERIALIZED")
     )
-    # Before pgvector 1.0 this is off, and the index stops after its nearest candidates, which may
-    # all be of other Tenants.
-    session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    row = session.execute(ours.order_by(distance).limit(1)).first()
-    if row is None:
-        # The index also gives up, with no error, once it runs out of `hnsw.max_scan_tuples` or
-        # memory. Compare all of the Tenant's embeddings; MATERIALIZED keeps the index out of it.
-        every = ours.cte("ours").prefix_with("MATERIALIZED")
-        row = session.execute(select(every).order_by(every.c.distance).limit(1)).first()
+    row = session.execute(select(ours).order_by(ours.c.distance).limit(1)).first()
     return None if row is None else (row[0], 1 - row[1])
 
 
