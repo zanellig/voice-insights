@@ -11,8 +11,10 @@ from threading import Thread
 from uuid import UUID, uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import create_engine, func, make_url, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from analyzer import worker
@@ -32,6 +34,7 @@ from jobs_api.db.models import Job, JobState
 from jobs_api.lifecycle import JobView, Lifecycle
 from jobs_api.settings import load
 
+from .conftest import ALEMBIC_INI
 from .support import FakeSentiment, TenantClient, label, poll
 
 DEADLINE = timedelta(hours=2)
@@ -143,18 +146,88 @@ def test_a_job_is_sent_again_only_after_its_deadline(jobs: Harness):
     assert jobs.outbox.sent[0] == jobs.outbox.sent[1]
 
 
-def test_a_job_from_the_release_that_kept_no_send_time_is_sent_again(jobs: Harness):
-    job_id = jobs.create()
+def forget_send(jobs: Harness, job_id: UUID) -> None:
+    """Leave the Job as a process on the release before migration 0004 puts it in flight, three
+    hours after it was created."""
     with jobs.sessions.begin() as session:
         session.execute(
             update(Job)
             .where(Job.id == job_id)
-            .values(sent_at=None, sends=0, created_at=func.now() - DEADLINE * 2)
+            .values(sent_at=None, sends=0, created_at=func.now() - timedelta(hours=3))
         )
 
-    jobs.check()
 
+def test_a_job_without_a_send_time_gets_a_full_deadline(jobs: Harness):
+    job_id = jobs.create()
+    forget_send(jobs, job_id)
+
+    jobs.check()  # its deadline counts from here
+    jobs.check()
+    assert jobs.sent() == [job_id]
+
+    jobs.expire(job_id)
+    jobs.check()
     assert jobs.sent() == [job_id, job_id]
+
+
+@pytest.mark.parametrize("max_resends", [0, 3])
+def test_the_send_of_a_process_on_the_old_release_counts(
+    jobs: Harness, max_resends: int
+):
+    first, second = jobs.create(), jobs.create()
+    forget_send(jobs, first)
+
+    jobs.lifecycle.resend_unanswered(DEADLINE, max_resends)
+    for _ in range(max_resends + 1):
+        jobs.expire(first)
+        jobs.lifecycle.resend_unanswered(DEADLINE, max_resends)
+
+    assert jobs.states(first, second) == [JobState.FAILED, JobState.ANALYZING]
+    assert jobs.sent() == [first] * (max_resends + 1) + [second]
+
+
+@pytest.fixture
+def before_0004(
+    stack: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[sessionmaker[Session]]:
+    """A database of its own, as the release before migration 0004 left it."""
+    del stack  # only for its Postgres
+    name = f"migration_{uuid4().hex}"
+    url = make_url(load().database_url)
+    server = create_engine(url, isolation_level="AUTOCOMMIT")
+    with server.connect() as connection:
+        connection.execute(text(f"CREATE DATABASE {name}"))
+    engine = create_engine(url.set(database=name))
+    monkeypatch.setenv("DATABASE_URL", engine.url.render_as_string(hide_password=False))
+    command.upgrade(Config(ALEMBIC_INI), "0003")
+    yield sessionmaker(engine)
+    engine.dispose()
+    with server.connect() as connection:
+        connection.execute(text(f"DROP DATABASE {name}"))
+    server.dispose()
+
+
+def test_a_job_in_flight_during_the_migration_gets_a_full_deadline(
+    before_0004: sessionmaker[Session],
+):
+    jobs, job_id = Harness(before_0004), uuid4()
+    with before_0004.begin() as session:
+        session.execute(
+            text(
+                "INSERT INTO jobs (id, tenant_id, state, language, analyses, created_at)"
+                " VALUES (:id, :tenant, 'analyzing', 'es', '[\"sentiment\"]',"
+                " now() - interval '3 hours')"
+            ),
+            {"id": job_id, "tenant": jobs.tenant},
+        )
+    command.upgrade(Config(ALEMBIC_INI), "head")
+
+    jobs.check()
+    assert jobs.sent() == []
+
+    jobs.expire(job_id)
+    jobs.check()
+    assert jobs.sent() == [job_id]
 
 
 def test_a_crash_between_storing_a_job_and_sending_it(jobs: Harness):

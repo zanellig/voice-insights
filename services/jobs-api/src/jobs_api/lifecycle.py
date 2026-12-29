@@ -184,12 +184,12 @@ class Lifecycle:
         A Job already sent again `max_resends` times fails instead, as a `StepFailed` would
         fail it. Several processes may run this at once: each Job is sent by one of them.
         """
-        # A process still on the release before migration 0004 leaves no `sent_at`.
-        last_sent = func.coalesce(Job.sent_at, Job.created_at)
-        overdue = Job.state.in_(IN_FLIGHT) & (last_sent < func.now() - deadline)
+        overdue = Job.state.in_(IN_FLIGHT) & (
+            Job.sent_at.is_(None) | (Job.sent_at < func.now() - deadline)
+        )
         with self._sessions() as session:
             job_ids = session.scalars(
-                select(Job.id).where(overdue).order_by(last_sent)
+                select(Job.id).where(overdue).order_by(Job.sent_at)
             ).all()
         for job_id in job_ids:
             with self._sessions.begin() as session:
@@ -200,6 +200,11 @@ class Lifecycle:
                     .with_for_update(skip_locked=True)
                 )
                 if job is None:
+                    continue
+                if job.sent_at is None:
+                    # Sent once by a process on the release before migration 0004, which does
+                    # not say when: its deadline starts now.
+                    job.sent_at, job.sends = func.now(), 1
                     continue
                 message = (
                     _put_in_flight(job) if job.sends <= max_resends else _lost(job)
