@@ -104,12 +104,12 @@ def expire(sessions: sessionmaker[Session], job_id: UUID) -> None:
         )
 
 
-def ready(job_id: UUID, label: str = "POS") -> AnalysisReady:
+def ready(jobs: Harness, job_id: UUID, label: str = "POS") -> AnalysisReady:
     result = SequenceResult(
         analysis=Analysis.SENTIMENT, label=label, probabilities={label: 1.0}
     )
     return AnalysisReady(
         job_id=job_id,
-        tenant_id="acme",
+        tenant_id=jobs.tenant,
         segments=[SegmentAnalyses(index=0, results=[result])],
     )

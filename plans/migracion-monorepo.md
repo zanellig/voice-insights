@@ -35,7 +35,7 @@ docs/adr/  GLOSSARY.md  plans/
 
 ### 1. `packages/contracts`
 
-- Mensajes por paso (ADR-0002): `TranscribeRequested`, `TranscriptReady`, `AnalyzeRequested`, `AnalysisReady` y `StepFailed`. Todos llevan `job_id`, `step` y `tenant_id` (este último solo para registro).
+- Mensajes por paso (ADR-0002): `TranscribeRequested`, `TranscriptReady`, `AnalyzeRequested`, `AnalysisReady` y `StepFailed`. Todos llevan `job_id`, `step` y `tenant_id`. El Jobs API ignora un resultado cuyo `tenant_id` no es el de su Job (ADR-0010).
 - Modelos de dominio que se comparten: `Segment`, `Word` y `SpeakerEmbedding`.
 
 **Hecho cuando:** un test importa `contracts` en un entorno **sin torch** y valida un mensaje de ejemplo de cada tipo, ida y vuelta por JSON.
@@ -78,6 +78,16 @@ docs/adr/  GLOSSARY.md  plans/
 - `services/transcriber/` copia el núcleo de ML de pavelzbornik con su `NOTICE` y sus versiones fijas (ADR-0011). Usa modelos residentes (ADR-0012) y diarización con `return_embeddings=True` (ADR-0008).
 - El worker de Celery corre con `--pool=solo`, consume `transcribe` y publica `TranscriptReady` con los Segments, las palabras y un embedding por Speaker.
 - El Jobs API guarda el Transcript y encola en `analyze.<lang>` según el idioma detectado.
+
+**Al desplegar** la primera versión que acepta Transcripts (migración 0006), los consumidores de `results` viejos y nuevos no pueden convivir:
+
+1. Parar todos los consumidores viejos con SIGTERM y esperar a que terminen. Celery completa lo que tienen en curso, y los demás mensajes esperan en Redis.
+2. Aplicar las migraciones y arrancar los consumidores nuevos.
+3. Recién entonces habilitar los Jobs de audio.
+
+Un consumidor viejo saca de la cola un Transcript válido y lo rechaza, así que su Job espera un plazo entero o agota los reenvíos. Además, el viejo guarda el resultado antes de bloquear el Job, y el nuevo lo hace al revés: si coinciden en el mismo Job, pueden bloquearse entre sí, y Postgres cancela una de las dos transacciones.
+
+Para volver atrás, el downgrade de la migración 0006 falla mientras algún Job de audio, aunque haya fallado, no tenga `language`.
 
 **Hecho cuando:**
 - Los tests con fakes de los protocols cubren la orquestación transcribir → alinear → diarizar → asignar.

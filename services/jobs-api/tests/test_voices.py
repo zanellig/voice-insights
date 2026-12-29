@@ -67,7 +67,7 @@ def hear(jobs: Harness, *vectors: list[float], seconds: float = 60) -> JobView:
     """A Job of the Tenant after its Transcript, finished so that its next one can start."""
     job_id = jobs.create_audio()
     jobs.lifecycle.record_result(transcript(jobs, job_id, *vectors, seconds=seconds))
-    jobs.lifecycle.record_result(ready(job_id))
+    jobs.lifecycle.record_result(ready(jobs, job_id))
     return jobs.read(job_id)
 
 

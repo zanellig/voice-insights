@@ -104,8 +104,8 @@ class SpeakerEmbedding(_Model):
 class _Message(_Model):
     job_id: UUID
     tenant_id: str = Field(
-        description="The Job's Tenant. A Transcript that names another is ignored; in every"
-        " other message it is for logging only"
+        description="The Job's Tenant. A worker answers with the one it was sent: a result that"
+        " names another is ignored, and its Job stays unanswered"
     )
 
 

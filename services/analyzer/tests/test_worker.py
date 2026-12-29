@@ -284,7 +284,7 @@ def test_publishes_permanent_step_failed_without_retries(
 
 
 @pytest.mark.parametrize("tenant_id", [None, 42])
-def test_fails_a_job_whose_tenant_id_is_missing_or_invalid(
+def test_a_failure_without_a_valid_tenant_id_names_an_unknown_one(
     published: Published, tenant_id: int | None
 ):
     message = {k: v for k, v in request().items() if k != "tenant_id"}
