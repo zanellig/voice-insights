@@ -86,7 +86,7 @@ docs/adr/  GLOSSARY.md  plans/
 
 ### 6. Voices
 
-- Embeddings en pgvector con índice HNSW e *iterative index scans*, siempre filtrados por Tenant (ADR-0013, ADR-0022).
+- Embeddings en pgvector, comparados de forma exacta y solo dentro de su Tenant, sin índice vectorial (ADR-0013, ADR-0022, ADR-0028).
 - Comparación en el consumidor de `results`: hasta K embeddings por Voice, umbral configurable, puntaje guardado en cada vínculo, y sin Voice para Speakers con menos de unos 10 s de audio (ADR-0018).
 
 **Hecho cuando:**

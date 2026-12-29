@@ -9,5 +9,5 @@ Los Jobs, Transcripts, resultados de Analysis, Voices y sus embeddings se guarda
 ## Consequences
 
 - SQLAlchemy 2.x y Alembic se mantienen. Se pueden usar tipos propios de Postgres (`JSONB`, `UUID`, `vector`).
-- Índice HNSW sobre los embeddings, con *iterative index scans* (pgvector ≥ 0.8) para que el filtro por `tenant_id` no devuelva menos resultados de los esperados.
+- Los embeddings no llevan índice vectorial: se comparan de forma exacta y solo dentro de su Tenant (ADR-0028).
 - Qdrant es el plan B si un Tenant llega a decenas de millones de embeddings o la latencia de búsqueda se vuelve un problema.
