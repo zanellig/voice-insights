@@ -25,7 +25,8 @@ from contracts import (
     StepFailed,
 )
 
-# Stands in for a missing or invalid tenant_id, which is for logging only.
+# Stands in for a missing or invalid tenant_id. The Jobs API ignores a failure that does not name
+# its Job's Tenant, so that Job stays unanswered until it is sent again or fails (ADR-0027).
 UNKNOWN_TENANT = "unknown"
 MAX_RETRIES = 3
 BACKOFF_SECONDS = 2.0  # doubles on each retry
