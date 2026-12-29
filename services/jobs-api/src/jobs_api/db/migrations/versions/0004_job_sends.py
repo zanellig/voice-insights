@@ -14,13 +14,11 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Jobs already in flight keep no `sent_at`, like those that a process on the previous
+    release puts in flight later: `Lifecycle.resend_unanswered` starts their deadline."""
     op.add_column("jobs", sa.Column("sent_at", sa.DateTime(timezone=True)))
     op.add_column(
         "jobs", sa.Column("sends", sa.Integer, nullable=False, server_default="0")
-    )
-    # A Job already stuck in flight is found by the first check after this revision.
-    op.execute(
-        "UPDATE jobs SET sent_at = created_at, sends = 1 WHERE state = 'analyzing'"
     )
     op.create_index("ix_jobs_state_sent_at", "jobs", ["state", "sent_at"])
 
