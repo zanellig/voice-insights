@@ -185,18 +185,19 @@ class Lifecycle:
         self, message: TranscriptReady | AnalysisReady | StepFailed
     ) -> None:
         """Store a worker's message and move its Job on: a Transcript to `analyzing`, labels to
-        `done`, an error to `failed`. A message counts only while its Job waits for that step
-        (ADR-0010). Any other one, whether repeated, early, late or sent to the wrong Job,
-        changes nothing and releases no pending Job.
+        `done`, an error to `failed`. A message counts only while its Job waits for that step,
+        and only if it names the Job's Tenant (ADR-0010). Any other one, whether repeated, early,
+        late or sent to the wrong Job, changes nothing and releases no pending Job.
         """
         with self._sessions.begin() as session:
             job = session.get(Job, message.job_id, with_for_update={"key_share": True})
-            if job is None or not _awaits(job, message):
+            refusal = "it does not exist" if job is None else _refusal(job, message)
+            if job is None or refusal is not None:
                 log.warning(
-                    "Job %s: ignored a result of %s while %s",
+                    "Job %s: ignored a result of %s, because %s",
                     message.job_id,
                     message.step,
-                    job.state if job else "it does not exist",
+                    refusal,
                 )
                 return
             session.add(
@@ -308,12 +309,16 @@ def _put_in_flight(job: Job) -> StepRequest:
     )
 
 
-def _awaits(job: Job, message: TranscriptReady | AnalysisReady | StepFailed) -> bool:
-    """Whether the message answers the step the Job is in. A Transcript also has to name the Job's
-    Tenant: another Tenant's words must not end up in it."""
-    if isinstance(message, TranscriptReady) and message.tenant_id != job.tenant_id:
-        return False
-    return job.state in _STEPS and _STEPS[job.state][0] is message.step
+def _refusal(
+    job: Job, message: TranscriptReady | AnalysisReady | StepFailed
+) -> str | None:
+    """Why the message must not count for the Job, or None when it answers the step the Job is in."""
+    if message.tenant_id != job.tenant_id:
+        # Its words, labels or error may be about another Tenant's Job.
+        return "it belongs to another Tenant"
+    if job.state not in _STEPS or _STEPS[job.state][0] is not message.step:
+        return f"it is {job.state}"
+    return None
 
 
 def _store_transcript(job: Job, transcript: TranscriptReady) -> None:

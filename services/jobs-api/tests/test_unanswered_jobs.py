@@ -158,9 +158,9 @@ def test_a_crash_between_storing_a_job_and_sending_it(jobs: Harness):
 def test_a_crash_between_storing_a_result_and_sending_the_released_job(jobs: Harness):
     first, second = jobs.create(), jobs.create()
     with pytest.raises(SystemExit):
-        jobs.restart(Crash()).record_result(ready(first))
+        jobs.restart(Crash()).record_result(ready(jobs, first))
     # Redis delivers the unacknowledged result again, which changes nothing.
-    jobs.lifecycle.record_result(ready(first))
+    jobs.lifecycle.record_result(ready(jobs, first))
     assert jobs.states(first, second) == [JobState.DONE, JobState.ANALYZING]
     assert jobs.sent() == [first]
 
@@ -190,9 +190,9 @@ def test_a_late_first_result_and_the_one_of_the_resend_change_the_job_once(
     jobs.expire(first)
     jobs.check()
 
-    jobs.lifecycle.record_result(ready(first, "POS"))
+    jobs.lifecycle.record_result(ready(jobs, first, "POS"))
     done = jobs.read(first)
-    jobs.lifecycle.record_result(ready(first, "NEG"))
+    jobs.lifecycle.record_result(ready(jobs, first, "NEG"))
 
     assert (done.state, label(done)) == (JobState.DONE, "POS")
     assert jobs.read(first) == done
@@ -223,7 +223,7 @@ def test_a_result_after_the_job_was_declared_lost_changes_nothing(
     lost = jobs.read(first)
 
     jobs.lifecycle.record_result(
-        ready(first)
+        ready(jobs, first)
         if kind == "labels"
         else StepFailed(
             job_id=first,
@@ -243,7 +243,7 @@ def test_a_result_after_the_job_was_declared_lost_changes_nothing(
 
 def test_finished_and_pending_jobs_are_never_sent_again(jobs: Harness):
     done, running, pending = (jobs.create() for _ in range(3))
-    jobs.lifecycle.record_result(ready(done))
+    jobs.lifecycle.record_result(ready(jobs, done))
     jobs.expire(done)
     jobs.expire(pending)
 
