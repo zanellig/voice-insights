@@ -203,7 +203,8 @@ def before_0004(
     yield sessionmaker(engine)
     engine.dispose()
     with server.connect() as connection:
-        connection.execute(text(f"DROP DATABASE {name}"))
+        # Alembic leaves its own connection open.
+        connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
     server.dispose()
 
 
