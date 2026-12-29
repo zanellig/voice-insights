@@ -3,13 +3,13 @@ Job through `analyzing` alone. Either waits in `pending` while its Tenant is at 
 quota (ADR-0017), and ends in `done` or `failed`.
 """
 
+import logging
 from datetime import timedelta
 from typing import Any, Protocol, get_args
 from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 import contracts
@@ -28,6 +28,8 @@ from contracts import (
 )
 from jobs_api.aggregates import Aggregates, aggregate
 from jobs_api.db.models import Job, JobState, Segment, StepResult, Tenant
+
+log = logging.getLogger(__name__)
 
 # States whose Job has a message in a queue and counts against its Tenant's quota, each with the
 # step it waits for and that step's name in the errors a Tenant reads.
@@ -183,24 +185,24 @@ class Lifecycle:
         self, message: TranscriptReady | AnalysisReady | StepFailed
     ) -> None:
         """Store a worker's message and move its Job on: a Transcript to `analyzing`, labels to
-        `done`, an error to `failed`. Only the first message per `(job_id, step)` counts; a later
-        one of any kind changes nothing (ADR-0010) and releases no pending Job.
+        `done`, an error to `failed`. A message counts only while its Job waits for that step
+        (ADR-0010). Any other one, whether repeated, early, late or sent to the wrong Job,
+        changes nothing and releases no pending Job.
         """
         with self._sessions.begin() as session:
-            stored = session.execute(
-                insert(StepResult)
-                .values(
-                    job_id=message.job_id,
-                    step=message.step.value,
-                    payload=_payload(message),
+            job = session.get(Job, message.job_id, with_for_update={"key_share": True})
+            if job is None or not _awaits(job, message):
+                log.warning(
+                    "Job %s: ignored a result of %s while %s",
+                    message.job_id,
+                    message.step,
+                    job.state if job else "it does not exist",
                 )
-                .on_conflict_do_nothing()
-                .returning(StepResult.job_id)
-            ).first()
-            if not stored:
                 return
-            job = session.get_one(
-                Job, message.job_id, with_for_update={"key_share": True}
+            session.add(
+                StepResult(
+                    job_id=job.id, step=message.step.value, payload=_payload(message)
+                )
             )
             match message:
                 case TranscriptReady():
@@ -304,6 +306,14 @@ def _put_in_flight(job: Job) -> StepRequest:
         # Text alone: the Analyzer needs no times, Speakers or words.
         segments=[contracts.Segment(index=s.index, text=s.text) for s in job.segments],
     )
+
+
+def _awaits(job: Job, message: TranscriptReady | AnalysisReady | StepFailed) -> bool:
+    """Whether the message answers the step the Job is in. A Transcript also has to name the Job's
+    Tenant: another Tenant's words must not end up in it."""
+    if isinstance(message, TranscriptReady) and message.tenant_id != job.tenant_id:
+        return False
+    return job.state in _STEPS and _STEPS[job.state][0] is message.step
 
 
 def _store_transcript(job: Job, transcript: TranscriptReady) -> None:
