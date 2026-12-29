@@ -4,10 +4,11 @@ Run it beside the HTTP server: `celery -A jobs_api.results worker -Q results`. R
 `celery -A jobs_api.results beat` too, which has the consumer check for unanswered Jobs.
 """
 
+import traceback
 from datetime import timedelta
-from typing import Any
+from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from contracts import (
     RESULTS_QUEUE,
@@ -31,7 +32,8 @@ lifecycle = Lifecycle(
 
 # Unambiguous: each model forbids the fields only another one has.
 RESULT = TypeAdapter[TranscriptReady | AnalysisReady | StepFailed](
-    TranscriptReady | AnalysisReady | StepFailed
+    TranscriptReady | AnalysisReady | StepFailed,
+    config=ConfigDict(hide_input_in_errors=True),
 )
 
 RESEND_UNANSWERED_TASK = "jobs_api.resend_unanswered"
@@ -49,9 +51,46 @@ app.conf.beat_schedule = {
 app.conf.beat_scheduler = "celery.beat:Scheduler"
 
 
+class ResultNotStored(Exception):
+    """Why a message was not stored, without any of its values: they may be a voice embedding,
+    and the original error, from validation or from Postgres, may quote them (ADR-0013)."""
+
+
 @app.task(name=STORE_RESULT_TASK)
-def store_result(message: dict[str, Any]) -> None:
-    lifecycle.record_result(RESULT.validate_python(message))
+def store_result(message: object) -> None:
+    reason = None
+    try:
+        lifecycle.record_result(RESULT.validate_python(message))
+    except Exception as error:  # noqa: BLE001 -- any error may quote the message
+        reason = _reason(message, error)
+    # Raised out here, it does not carry the original error along.
+    if reason is not None:
+        raise ResultNotStored(reason)
+
+
+def _reason(message: object, error: Exception) -> str:
+    kinds: list[str] = []
+    cause: BaseException | None = error
+    while cause is not None:
+        kinds.append(type(cause).__name__)
+        cause = cause.__cause__ or cause.__context__
+    what = " from ".join(kinds)
+    if isinstance(error, ValidationError):
+        what += f" {sorted({e['type'] for e in error.errors(include_input=False)})}"
+    where = "".join(traceback.format_tb(error.__traceback__))
+    return f"Job {_job_id(message)}: {what}\n{where}"
+
+
+def _job_id(message: object) -> str:
+    match message:
+        case {"job_id": str(job_id)}:
+            try:
+                return str(UUID(job_id))
+            except ValueError:
+                pass
+        case _:
+            pass
+    return "unknown"
 
 
 @app.task(name=RESEND_UNANSWERED_TASK)
