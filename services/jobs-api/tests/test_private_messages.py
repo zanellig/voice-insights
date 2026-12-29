@@ -122,6 +122,7 @@ def test_celery_records_no_message_contents():
         "Can't decode message body",
         "Received and deleted unknown message",
         "Received invalid task message",
+        "TaskPool: Apply",
         "EVENT task-received",
         "EVENT task-failed",
         "INSPECT {",

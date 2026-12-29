@@ -51,7 +51,7 @@ def main() -> None:
             app,
             queues=[RESULTS_QUEUE],
             perform_ping_check=False,
-            loglevel="INFO",
+            loglevel="DEBUG",
             task_events=True,
         ),
         app.connection_for_write() as connection,

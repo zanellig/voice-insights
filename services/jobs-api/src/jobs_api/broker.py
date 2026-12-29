@@ -37,11 +37,13 @@ _PRINT_CONTENTS = (
     "Received and deleted unknown message",
     "Received unregistered task",
     "Received invalid task message",
+    "TaskPool: Apply",
     "Could not restore message",
 )
 # The loggers that use them, and those that attach a task's arguments to their records.
 _LOGGERS = [
     "celery.app.trace",
+    "celery.pool",
     "celery.worker.consumer.consumer",
     "celery.worker.strategy",
     "kombu.transport.redis",
@@ -52,8 +54,8 @@ def _hide_contents(record: logging.LogRecord) -> bool:
     for start in _PRINT_CONTENTS:
         if str(record.msg).startswith(start):
             error = record.exc_info[0] if record.exc_info else None
-            record.msg = "%s (%s). Its contents are not logged."
-            record.args = (start, error.__name__ if error else "no error")
+            record.msg = "%s, contents hidden%s"
+            record.args = (start, f": {error.__name__}" if error else "")
             record.exc_info = None
     context: dict[str, object] | None = getattr(record, "data", None)
     if context and "args" in context:
@@ -74,9 +76,8 @@ class _Request(Request):
         super().__init__(message, *args, headers=hidden, **kwargs)
 
     def info(self, safe: bool = False):
-        del (
-            safe
-        )  # Celery passes False for `celery inspect`, which shows the real arguments
+        # Celery passes False for `celery inspect`, which then shows the real arguments.
+        del safe
         return super().info(safe=True)
 
 
