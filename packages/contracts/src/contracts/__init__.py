@@ -35,7 +35,8 @@ Seconds = Annotated[float, Field(ge=0)]
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # A validation error would otherwise quote what it refuses, which may be a voice embedding.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
 class Step(StrEnum):
@@ -87,10 +88,14 @@ class Segment(_Model):
 
 
 class SpeakerEmbedding(_Model):
-    """Diarization embedding of one Speaker, matched against the Tenant's Voices (ADR-0013)."""
+    """Diarization embedding of one Speaker, matched against the Tenant's Voices (ADR-0013).
+
+    Biometric data: no log, error text or Celery record may show its values. Celery copies the
+    start of a task's arguments into its message's headers, so publish it with an `argsrepr`.
+    """
 
     speaker: str
-    vector: list[float] = Field(min_length=1)
+    vector: list[float] = Field(min_length=1, repr=False)
     seconds: Seconds = Field(
         description="Seconds of speech by this Speaker in the Transcript"
     )
@@ -98,7 +103,10 @@ class SpeakerEmbedding(_Model):
 
 class _Message(_Model):
     job_id: UUID
-    tenant_id: str = Field(description="For logging only")
+    tenant_id: str = Field(
+        description="The Job's Tenant. A Transcript that names another is ignored; in every"
+        " other message it is for logging only"
+    )
 
 
 class TranscribeOptions(_Model):
