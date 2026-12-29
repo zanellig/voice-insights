@@ -45,7 +45,8 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # When the request of its current step was last sent, and how many times it was.
+    # When the request of its current step was last sent, and how many times it was. A Job in
+    # flight without `sent_at` was sent once, by a process on the release before migration 0004.
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sends: Mapped[int] = mapped_column(server_default="0")
     segments: Mapped[list["Segment"]] = relationship(order_by="Segment.index")
