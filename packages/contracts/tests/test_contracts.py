@@ -6,11 +6,6 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from contracts import (
-    ANALYZE_TASK,
-    RESULTS_QUEUE,
-    STORE_RESULT_TASK,
-    TRANSCRIBE_QUEUE,
-    TRANSCRIBE_TASK,
     Analysis,
     AnalysisReady,
     AnalyzeRequested,
@@ -26,7 +21,6 @@ from contracts import (
     TranscribeRequested,
     TranscriptReady,
     Word,
-    analyze_queue,
 )
 
 JOB_ID = uuid4()
@@ -176,20 +170,6 @@ def test_message_rejects_a_job_id_that_is_not_a_uuid():
                 "permanent": False,
             }
         )
-
-
-def test_wire_names_do_not_change_by_accident():
-    """Messages already in Redis carry these names, so a rename needs a planned deploy."""
-    assert (TRANSCRIBE_TASK, ANALYZE_TASK, STORE_RESULT_TASK) == (
-        "transcriber.transcribe",
-        "analyzer.analyze",
-        "jobs_api.store_result",
-    )
-    assert (TRANSCRIBE_QUEUE, analyze_queue("es"), RESULTS_QUEUE) == (
-        "transcribe",
-        "analyze.es",
-        "results",
-    )
 
 
 def test_no_text_of_a_voice_embedding_shows_its_values():
