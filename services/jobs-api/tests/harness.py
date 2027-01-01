@@ -15,6 +15,7 @@ from contracts import (
 )
 from jobs_api.db.models import Job, JobState
 from jobs_api.lifecycle import JobView, Lifecycle, StepRequest
+from jobs_api.voices import VoiceMatching
 
 DEADLINE = timedelta(hours=2)
 MAX_RESENDS = 2
@@ -40,7 +41,10 @@ class Crash:
 class Harness:
     """One Tenant's Jobs in real Postgres, under a Lifecycle whose messages the test delivers."""
 
-    def __init__(self, sessions: sessionmaker[Session]):
+    def __init__(
+        self, sessions: sessionmaker[Session], voices: VoiceMatching | None = None
+    ):
+        self.voices = voices or VoiceMatching()
         self.tenant = f"tenant-{uuid4()}"
         self.outbox = Outbox()
         self.sessions = sessions
@@ -48,7 +52,7 @@ class Harness:
 
     def restart(self, sender: Outbox | Crash) -> Lifecycle:
         """Another process on the same database; the Tenant's quota is one Job in flight."""
-        return Lifecycle(self.sessions, sender, default_quota=1)
+        return Lifecycle(self.sessions, sender, default_quota=1, voices=self.voices)
 
     def create(self, lifecycle: Lifecycle | None = None) -> UUID:
         return (

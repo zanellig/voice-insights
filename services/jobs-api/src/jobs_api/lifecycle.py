@@ -28,6 +28,7 @@ from contracts import (
 )
 from jobs_api.aggregates import Aggregates, aggregate
 from jobs_api.db.models import Job, JobState, Segment, StepResult, Tenant
+from jobs_api.voices import VoiceMatching, recognise
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +69,13 @@ class SegmentView(BaseModel):
     results: list[AnalysisResult]
 
 
+class VoiceView(BaseModel):
+    """The Voice of a Speaker, the same one in each of the Tenant's Jobs where it speaks."""
+
+    voice_id: UUID
+    similarity: float | None  # None for the Speaker the Voice was first heard from
+
+
 class JobView(BaseModel):
     """What a Tenant reads about one of its Jobs."""
 
@@ -76,6 +84,7 @@ class JobView(BaseModel):
     language: str | None  # None until the audio is transcribed
     segments: list[SegmentView]
     aggregates: Aggregates
+    voices: dict[str, VoiceView]  # by Speaker; one without a Voice has no entry
     warnings: list[str]
     error: str | None = None
 
@@ -83,17 +92,23 @@ class JobView(BaseModel):
 class Lifecycle:
     """Every Job's state, quota and results, stored through `sessions`; steps go out by `sender`.
 
-    `default_quota` applies to a Tenant without a row in `tenants`. Every step is sent after its
-    commit, so a crash in between, or anywhere until its result is stored, leaves the Job in
-    flight and unanswered; `resend_unanswered` finds it (ADR-0027).
+    `default_quota` applies to a Tenant without a row in `tenants`; `voices` says which Speakers
+    of a Transcript get a Voice. Every step is sent after its commit, so a crash in between, or
+    anywhere until its result is stored, leaves the Job in flight and unanswered;
+    `resend_unanswered` finds it (ADR-0027).
     """
 
     def __init__(
-        self, sessions: sessionmaker[Session], sender: Sender, default_quota: int
+        self,
+        sessions: sessionmaker[Session],
+        sender: Sender,
+        default_quota: int,
+        voices: VoiceMatching,
     ):
         self._sessions = sessions
         self._sender = sender
         self._default_quota = default_quota
+        self._voices = voices
 
     def create_text_job(
         self, tenant: str, texts: list[str], lang: str, analyses: list[Analysis]
@@ -177,6 +192,12 @@ class Lifecycle:
                 language=job.language,
                 segments=segments,
                 aggregates=aggregate((s.speaker, s.results) for s in segments),
+                voices={
+                    link.speaker: VoiceView(
+                        voice_id=link.voice_id, similarity=link.similarity
+                    )
+                    for link in job.voices
+                },
                 warnings=analysis.warnings if analysis else [],
                 error=job.error,
             )
@@ -208,6 +229,7 @@ class Lifecycle:
             match message:
                 case TranscriptReady():
                     _store_transcript(job, message)
+                    recognise(session, job, message.speaker_embeddings, self._voices)
                 case AnalysisReady():
                     job.state = JobState.DONE
                 case StepFailed():

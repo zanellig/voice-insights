@@ -18,6 +18,7 @@ lifecycle = Lifecycle(
     sessions=db.sessions(settings.database_url),
     sender=CelerySender(celery_app(settings.celery_broker_url)),
     default_quota=settings.default_tenant_quota,
+    voices=settings.voices,
 )
 app = FastAPI(title="Jobs API")
 

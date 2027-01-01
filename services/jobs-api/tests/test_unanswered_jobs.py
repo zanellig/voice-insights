@@ -31,6 +31,7 @@ from jobs_api.broker import CelerySender, celery_app
 from jobs_api.db.models import Job, JobState
 from jobs_api.lifecycle import Lifecycle
 from jobs_api.settings import load
+from jobs_api.voices import VoiceMatching
 
 from .conftest import ALEMBIC_INI
 from .harness import DEADLINE, Crash, Harness, Outbox, expire, ready
@@ -291,7 +292,9 @@ def test_a_job_created_while_the_broker_is_down_completes(
         offline = celery_app(DEAD_BROKER)
         assert offline.connection_for_write().port == 1
         sender = CelerySender(offline)
-        patch.setattr(http, "lifecycle", Lifecycle(sessions, sender, default_quota=4))
+        patch.setattr(
+            http, "lifecycle", Lifecycle(sessions, sender, 4, VoiceMatching())
+        )
         created = acme.create()
     assert acme.read(created.job_id).state == JobState.ANALYZING
     assert model.calls == []
@@ -381,7 +384,7 @@ def beat(tmp_path: Path) -> Iterator[None]:
 def test_beat_has_the_consumer_check(
     acme: TenantClient, sessions: sessionmaker[Session]
 ):
-    lost = Lifecycle(sessions, Outbox(), default_quota=4).create_text_job(
+    lost = Lifecycle(sessions, Outbox(), 4, VoiceMatching()).create_text_job(
         "acme", ["Hola"], "es", [Analysis.SENTIMENT]
     )
 

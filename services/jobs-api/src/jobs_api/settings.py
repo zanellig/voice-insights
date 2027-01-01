@@ -4,10 +4,14 @@ read it once and pass it down."""
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from jobs_api.voices import VoiceMatching
+
 
 class Settings(BaseSettings):
     # A validation error would otherwise print every variable read, passwords included.
-    model_config = SettingsConfigDict(hide_input_in_errors=True)
+    model_config = SettingsConfigDict(
+        hide_input_in_errors=True, env_nested_delimiter="__"
+    )
 
     # Each field reads the environment variable of the same name in upper case.
     database_url: str
@@ -19,6 +23,8 @@ class Settings(BaseSettings):
     step_deadline_seconds: float = Field(default=2 * 60 * 60, gt=0)
     # How many times a step is sent again before its Job fails.
     max_resends: int = Field(default=3, ge=0)
+    # VOICES__THRESHOLD, VOICES__MIN_SECONDS and VOICES__MAX_EMBEDDINGS (ADR-0018).
+    voices: VoiceMatching = VoiceMatching()
 
 
 def load() -> Settings:

@@ -9,6 +9,7 @@ dependencies = [
     "celery[redis]",
     "contracts",
     "fastapi",
+    "pgvector>=0.5.1",
     "psycopg[binary]",
     "pydantic-settings",
     "sqlalchemy>=2",

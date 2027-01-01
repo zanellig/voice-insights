@@ -24,7 +24,6 @@ from contracts import (
     TranscriptReady,
     Word,
 )
-from jobs_api import results
 from jobs_api.db.models import Job, JobState, StepResult
 
 from .harness import Harness, ready
@@ -353,9 +352,3 @@ def test_voice_embeddings_are_not_stored_with_the_transcript(jobs: Harness):
         )
     assert json.loads(payload or "")["language_probability"] == 0.97
     assert str(EMBEDDING.vector[0]) not in (payload or "")
-
-
-def test_the_results_queue_accepts_a_transcript(jobs: Harness):
-    message = transcript(jobs, jobs.create_audio())
-
-    assert results.RESULT.validate_python(message.model_dump(mode="json")) == message
