@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -84,6 +85,8 @@ class Tenant(Base):
 
     id: Mapped[str] = mapped_column(primary_key=True)
     quota: Mapped[int]  # Jobs in flight at once (ADR-0017)
+    # Whether its Voices may have an identity (ADR-0015).
+    identities_allowed: Mapped[bool] = mapped_column(server_default=false())
 
 
 class Segment(Base):
@@ -132,6 +135,18 @@ def _voice_of_its_tenant() -> ForeignKeyConstraint:
     return ForeignKeyConstraint(
         ["tenant_id", "voice_id"], ["voices.tenant_id", "voices.id"]
     )
+
+
+class VoiceIdentity(Base):
+    """Who a Voice is, in its Tenant's words (ADR-0016): personal data, kept in this table alone."""
+
+    __tablename__ = "voice_identities"
+
+    voice_id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[str]
+    identity: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (_voice_of_its_tenant(),)
 
 
 class VoiceEmbedding(Base):

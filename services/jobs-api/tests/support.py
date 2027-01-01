@@ -1,8 +1,11 @@
 """What the Jobs API tests drive and observe: a Tenant's client and a fake Spanish model."""
 
+import json
+import logging
 import re
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from uuid import UUID
 
@@ -58,6 +61,25 @@ class TenantClient:
         """The Job once `until` holds for it."""
         return poll(lambda: self.read(job_id), until, f"Job {job_id} {what}")
 
+    def voice(self, voice_id: UUID):
+        return self._client.get(f"/voices/{voice_id}", headers=self._headers)
+
+    def identify(self, voice_id: UUID, identity: str):
+        return self.put_identity(voice_id, json.dumps({"identity": identity}))
+
+    def put_identity(self, voice_id: UUID, body: str):
+        """PUT any text as the JSON body."""
+        return self._client.put(
+            f"/voices/{voice_id}/identity",
+            content=body,
+            headers={**self._headers, "Content-Type": "application/json"},
+        )
+
+    def delete_identity(self, voice_id: UUID):
+        return self._client.delete(
+            f"/voices/{voice_id}/identity", headers=self._headers
+        )
+
 
 def label(job: JobView, segment: int = 0) -> str:
     """The label of the Segment's first result, a single-label Analysis such as sentiment."""
@@ -99,3 +121,18 @@ class FakeSentiment:
             Prediction(output=label, probas={label: 0.9})
             for label in (self.labels.get(t, "POS") for t in texts)
         ]
+
+
+def everything(record: logging.LogRecord) -> str:
+    """All that a log handler could write of the record: its text, its fields and its errors."""
+    # Without its times and ids: their digits match a number that a test looks for now and then.
+    numbers = {"created", "msecs", "relativeCreated", "thread", "process"}
+    fields = {
+        name: value for name, value in vars(record).items() if name not in numbers
+    }
+    parts = [logging.Formatter().format(record), repr(fields)]
+    error = record.exc_info[1] if record.exc_info else None
+    while error is not None:
+        parts += [repr(error), *traceback.format_exception(error), repr(vars(error))]
+        error = error.__cause__ or error.__context__
+    return "\n".join(parts)

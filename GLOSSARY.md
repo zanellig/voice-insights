@@ -21,8 +21,12 @@ A voice that diarization tells apart inside one Transcript, labelled per Job (`S
 _Avoid_: Person, participant, user
 
 **Voice**:
-A pseudonymous identity that recognises the same voice across Jobs of one Tenant; each Speaker points to at most one Voice.
+The same voice recognised across Jobs of one Tenant, without a name; each Speaker points to at most one Voice.
 _Avoid_: Speaker (that one lives inside a single Transcript), person, profile
+
+**Identity**:
+Who a Voice is, as its Tenant says it: a name or the Tenant's own customer ID. The system never infers it.
+_Avoid_: Name (it may be an ID), profile
 
 **Tenant**:
 An organisation that uses the service and owns its Jobs, Voices and privacy policy.

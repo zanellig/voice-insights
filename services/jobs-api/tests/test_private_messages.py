@@ -5,7 +5,6 @@ import logging
 import os
 import subprocess
 import sys
-import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,6 +20,7 @@ from jobs_api.db.models import VoiceEmbedding
 from jobs_api.voices import VoiceMatching
 
 from .harness import Harness
+from .support import everything
 
 VECTOR = [0.7310731] * 256
 # What is left of one of its numbers where an error text cuts it short.
@@ -48,21 +48,6 @@ def refuse(_: object) -> None:
         raise ValueError(f"invalid vector: {VECTOR}")
     except ValueError as error:
         raise RuntimeError(f"INSERT failed, parameters: {VECTOR}") from error
-
-
-def everything(record: logging.LogRecord) -> str:
-    """All that a log handler could write of the record: its text, its fields and its errors."""
-    # Without its times and ids: their digits match the marker now and then.
-    numbers = {"created", "msecs", "relativeCreated", "thread", "process"}
-    fields = {
-        name: value for name, value in vars(record).items() if name not in numbers
-    }
-    parts = [logging.Formatter().format(record), repr(fields)]
-    error = record.exc_info[1] if record.exc_info else None
-    while error is not None:
-        parts += [repr(error), *traceback.format_exception(error), repr(vars(error))]
-        error = error.__cause__ or error.__context__
-    return "\n".join(parts)
 
 
 BAD_MESSAGES = {

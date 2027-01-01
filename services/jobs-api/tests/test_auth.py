@@ -9,7 +9,14 @@ from jobs_api.http import app
 
 
 @pytest.mark.parametrize(
-    "method, path", [("post", "/jobs"), ("get", f"/jobs/{uuid4()}")]
+    "method, path",
+    [
+        ("post", "/jobs"),
+        ("get", f"/jobs/{uuid4()}"),
+        ("get", f"/voices/{uuid4()}"),
+        ("put", f"/voices/{uuid4()}/identity"),
+        ("delete", f"/voices/{uuid4()}/identity"),
+    ],
 )
 def test_rejects_requests_without_tenant(method: str, path: str):
     response = TestClient(app).request(
