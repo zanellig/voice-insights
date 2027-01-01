@@ -31,7 +31,7 @@ from jobs_api.broker import CelerySender
 from jobs_api.db.models import Job, JobState, StepResult
 
 from .harness import Harness, ready
-from .support import label, poll
+from .support import label
 
 SPOKEN = [
     Segment(
@@ -256,17 +256,7 @@ def test_a_result_that_waits_for_its_job_sees_what_became_of_it(jobs: Harness):
         job = other.get_one(Job, job_id, with_for_update=True)
         result = Thread(target=jobs.lifecycle.record_result, args=[ready(jobs, job_id)])
         result.start()
-        with jobs.sessions() as session:
-            poll(
-                lambda: session.scalar(
-                    text(
-                        "SELECT count(*) FROM pg_locks WHERE NOT granted"
-                        " AND pg_backend_pid() <> pid"
-                    )
-                ),
-                bool,
-                "the result to wait for the Job",
-            )
+        jobs.wait_until_blocked("the result")
         job.state, job.error = JobState.FAILED, "lost"
     result.join(10)
 

@@ -4,7 +4,7 @@ from datetime import timedelta
 from math import cos, radians, sin
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, update
+from sqlalchemy import func, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from contracts import (
@@ -20,6 +20,8 @@ from contracts import (
 from jobs_api.db.models import EMBEDDING_SIZE, Job, JobState
 from jobs_api.lifecycle import JobView, Lifecycle, StepRequest
 from jobs_api.voices import VoiceMatching
+
+from .support import poll
 
 DEADLINE = timedelta(hours=2)
 MAX_RESENDS = 2
@@ -94,6 +96,12 @@ class Harness:
         for _ in range(MAX_RESENDS + 1):
             self.expire(job_id)
             self.check()
+
+    def wait_until_blocked(self, what: str) -> None:
+        """Wait until some transaction waits for a lock that another one holds."""
+        waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+        with self.sessions() as session:
+            poll(lambda: session.scalar(waiting), bool, f"{what} to wait for a lock")
 
     def sent(self) -> list[UUID]:
         return [request.job_id for request in self.outbox.sent]
