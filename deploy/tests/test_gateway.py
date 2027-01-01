@@ -129,4 +129,4 @@ def test_jobs_api_is_only_on_the_internal_network():
         ).stdout
     )
     for network in config["services"]["jobs-api"]["networks"]:
-        assert config["networks"][network]["internal"]
+        assert config["networks"][network].get("internal"), network
