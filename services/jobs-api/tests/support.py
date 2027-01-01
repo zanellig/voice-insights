@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from analyzer.models import Prediction
 from contracts import Analysis, SequenceResult
-from jobs_api.http import JobCreated
-from jobs_api.lifecycle import JobView
+from jobs_api.lifecycle import JobCreated, JobView
 
 
 def poll[T](read: Callable[[], T], until: Callable[[T], bool], what: str) -> T:

@@ -2,7 +2,7 @@
 Tenant is at its in-flight quota (ADR-0017), and end in `done` or `failed`.
 """
 
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -19,16 +19,23 @@ from contracts import (
     Step,
     StepFailed,
 )
-from jobs_api.db.models import Job, Segment, StepResult, Tenant
+from jobs_api.db.models import Job, JobState, Segment, StepResult, Tenant
 
 # States whose Job has a message in a queue and counts against its Tenant's quota.
-IN_FLIGHT = ("analyzing",)
+IN_FLIGHT = frozenset({JobState.ANALYZING})
 
 
 class Sender(Protocol):
     """Delivers a step request to the worker that runs it; `jobs_api.broker` has the Celery one."""
 
     def send(self, request: AnalyzeRequested) -> None: ...
+
+
+class JobCreated(BaseModel):
+    """What a Tenant reads when it creates a Job."""
+
+    job_id: UUID
+    state: JobState
 
 
 class SegmentView(BaseModel):
@@ -41,7 +48,7 @@ class JobView(BaseModel):
     """What a Tenant reads about one of its Jobs."""
 
     job_id: UUID
-    state: str
+    state: JobState
     language: str
     segments: list[SegmentView]
     warnings: list[str]
@@ -67,25 +74,26 @@ class Lifecycle:
 
     def create_text_job(
         self, tenant: str, texts: list[str], lang: str, analyses: list[Analysis]
-    ) -> tuple[UUID, Literal["analyzing", "pending"]]:
+    ) -> JobCreated:
         """Store a Job with one Segment per text and send its single `AnalyzeRequested`
         (ADR-0006), or keep it `pending` while the Tenant is at its quota.
         """
         with self._sessions.begin() as session:
-            state = "analyzing" if self._has_room(session, tenant) else "pending"
+            has_room = self._has_room(session, tenant)
             job = Job(
                 tenant_id=tenant,
-                state=state,
+                state=JobState.ANALYZING if has_room else JobState.PENDING,
                 language=lang,
                 analyses=[a.value for a in analyses],
                 segments=[Segment(index=i, text=text) for i, text in enumerate(texts)],
             )
             session.add(job)
             session.flush()
-            job_id, request = job.id, _request(job)
-        if state == "analyzing":
+            created = JobCreated(job_id=job.id, state=job.state)
+            request = _request(job)
+        if has_room:
             self._sender.send(request)
-        return job_id, state
+        return created
 
     def read_job(self, tenant: str, job_id: UUID) -> JobView | None:
         """The Job with its per-Segment results, or None when this Tenant has no such Job."""
@@ -97,7 +105,8 @@ class Lifecycle:
                 return None
             key = (job_id, Step.ANALYZE.value)
             # A failed Job stored its StepFailed under this key instead of the labels.
-            stored = session.get(StepResult, key) if job.state == "done" else None
+            done = job.state is JobState.DONE
+            stored = session.get(StepResult, key) if done else None
             analysis = AnalysisReady.model_validate(stored.payload) if stored else None
             results = (
                 {s.index: s.results for s in analysis.segments} if analysis else {}
@@ -138,7 +147,10 @@ class Lifecycle:
             tenant = session.execute(
                 update(Job)
                 .where(Job.id == message.job_id)
-                .values(state="done" if error is None else "failed", error=error)
+                .values(
+                    state=JobState.DONE if error is None else JobState.FAILED,
+                    error=error,
+                )
                 .returning(Job.tenant_id)
             ).scalar_one()
             # The Job left the Tenant's quota: release its oldest pending Job, if there is room.
@@ -146,13 +158,13 @@ class Lifecycle:
                 return
             released = session.scalar(
                 select(Job)
-                .where(Job.tenant_id == tenant, Job.state == "pending")
+                .where(Job.tenant_id == tenant, Job.state == JobState.PENDING)
                 .order_by(Job.created_at, Job.id)
                 .limit(1)
             )
             if released is None:
                 return
-            released.state = "analyzing"
+            released.state = JobState.ANALYZING
             request = _request(released)
         self._sender.send(request)
 

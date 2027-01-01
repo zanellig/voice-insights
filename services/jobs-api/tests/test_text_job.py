@@ -5,6 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from contracts import Analysis
+from jobs_api.db.models import JobState
 from jobs_api.lifecycle import JobView
 
 from .support import FakeSentiment, TenantClient, label
@@ -15,7 +16,7 @@ Tenants = Callable[[str], TenantClient]
 
 
 def done(job: JobView) -> bool:
-    return job.state == "done"
+    return job.state == JobState.DONE
 
 
 def test_text_job_end_to_end(tenant: Tenants, model: FakeSentiment):
@@ -25,7 +26,7 @@ def test_text_job_end_to_end(tenant: Tenants, model: FakeSentiment):
 
     created = acme.create(list(LABELS))
 
-    assert acme.read(created.job_id).state == "analyzing"
+    assert acme.read(created.job_id).state == JobState.ANALYZING
     model.release()
     job = acme.wait(created.job_id, done, "to be done")
     assert [label(job, i) for i in range(len(job.segments))] == ["POS", "NEG", "NEU"]

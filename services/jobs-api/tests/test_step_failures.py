@@ -13,6 +13,7 @@ from contracts import (
     Step,
     StepFailed,
 )
+from jobs_api.db.models import JobState
 from jobs_api.lifecycle import JobView
 from jobs_api.results import app
 
@@ -31,7 +32,9 @@ def acme(tenant: Callable[[str], TenantClient]) -> TenantClient:
 
 def run_job(acme: TenantClient) -> JobView:
     created = acme.create()
-    return acme.wait(created.job_id, lambda job: job.state != "analyzing", "to end")
+    return acme.wait(
+        created.job_id, lambda job: job.state != JobState.ANALYZING, "to end"
+    )
 
 
 def publish_result(message: AnalysisReady | StepFailed) -> None:
@@ -70,7 +73,7 @@ def test_duplicate_results_change_nothing(acme: TenantClient):
     run_job(acme)
 
     assert acme.read(job.job_id) == job
-    assert job.state == "done"
+    assert job.state == JobState.DONE
     assert label(job) == "POS"
 
 
@@ -86,7 +89,7 @@ def test_results_after_a_step_failed_change_nothing(
     run_job(acme)
 
     assert acme.read(job.job_id) == job
-    assert job.state == "failed"
+    assert job.state == JobState.FAILED
     assert job.error == "Language 'es' is not served by this Analyzer"
     assert job.segments[0].results == []
 
@@ -98,7 +101,7 @@ def test_transient_failure_recovers_within_retries(
 
     job = run_job(acme)
 
-    assert (job.state, job.error) == ("done", None)
+    assert (job.state, job.error) == (JobState.DONE, None)
     assert label(job) == "POS"
     assert len(model.calls) == 4
 
@@ -110,7 +113,7 @@ def test_exhausted_retries_fail_the_job_with_its_error(
 
     job = run_job(acme)
 
-    assert job.state == "failed"
+    assert job.state == JobState.FAILED
     assert job.error == "Analysis failed after 3 retries"
     assert job.segments[0].results == []
     assert len(model.calls) == 4  # the first attempt and 3 retries
@@ -124,6 +127,6 @@ def test_permanent_error_fails_the_job_without_retries(
 
     job = run_job(acme)
 
-    assert job.state == "failed"
+    assert job.state == JobState.FAILED
     assert job.error == "Language 'es' is not served by this Analyzer"
     assert model.calls == []
