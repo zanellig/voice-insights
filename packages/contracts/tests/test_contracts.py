@@ -1,10 +1,51 @@
 import subprocess
 import sys
+from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from contracts import SpeakerEmbedding
+from contracts import (
+    AnalysisReady,
+    SpeakerEmbedding,
+    StepFailed,
+    TranscribeRequested,
+)
+
+Fields = dict[str, object]
+
+
+def hate_speech(**labels: object) -> Fields:
+    """The fields of an `AnalysisReady` whose one result has these labels."""
+    result: Fields = {"analysis": "hate_speech", "probabilities": {}, **labels}
+    return {"segments": [{"index": 0, "results": [result]}]}
+
+
+AUDIO: Fields = {"audio_uri": "s3://audio/1.wav"}
+FAILURE: Fields = {"step": "analyze", "error": "boom", "permanent": True}
+# A message that one service may send another, and the same one with a mistake.
+MISTAKES: dict[str, tuple[type[BaseModel], Fields, Fields]] = {
+    "unknown field": (TranscribeRequested, AUDIO, {**AUDIO, "optoins": {}}),
+    "another step": (TranscribeRequested, AUDIO, {**AUDIO, "step": "analyze"}),
+    "another result's shape": (
+        AnalysisReady,
+        hate_speech(labels=["hateful"]),
+        hate_speech(label="hateful"),
+    ),
+    "missing field": (StepFailed, FAILURE, {"step": "analyze", "error": "boom"}),
+    "invalid Job id": (StepFailed, FAILURE, {**FAILURE, "job_id": "42"}),
+}
+
+
+@pytest.mark.parametrize(("model", "right", "wrong"), MISTAKES.values(), ids=MISTAKES)
+def test_a_message_with_a_mistake_is_refused(
+    model: type[BaseModel], right: Fields, wrong: Fields
+):
+    sent = {"job_id": str(uuid4()), "tenant_id": "acme"}
+    model.model_validate({**sent, **right})
+
+    with pytest.raises(ValidationError):
+        model.model_validate({**sent, **wrong})
 
 
 def test_no_text_of_a_voice_embedding_shows_its_values():
