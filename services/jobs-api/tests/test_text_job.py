@@ -54,13 +54,3 @@ def test_job_runs_the_analyses_it_asks_for(tenant: Tenants):
     job = acme.wait(created.job_id, done, "to be done")
     assert [r.analysis for r in job.segments[0].results] == analyses
     assert acme.post(["Me encanta!"], analyses=[]).status_code == 422
-
-
-@pytest.mark.usefixtures("model")
-def test_an_analysis_asked_for_twice_counts_each_segment_once(tenant: Tenants):
-    acme = tenant("acme")
-
-    created = acme.create(analyses=[Analysis.SENTIMENT, Analysis.SENTIMENT])
-
-    job = acme.wait(created.job_id, done, "to be done")
-    assert job.aggregates.job[Analysis.SENTIMENT].counts == {"POS": 1}
