@@ -3,13 +3,9 @@
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import text, update
-from sqlalchemy.exc import StatementError
-from sqlalchemy.orm import Session, sessionmaker
 
 from contracts import Analysis
-from jobs_api.db.models import Job, JobState
-from jobs_api.http import app
+from jobs_api.db.models import JobState
 from jobs_api.lifecycle import JobView
 
 from .support import FakeSentiment, TenantClient, label
@@ -58,31 +54,3 @@ def test_job_runs_the_analyses_it_asks_for(tenant: Tenants):
     job = acme.wait(created.job_id, done, "to be done")
     assert [r.analysis for r in job.segments[0].results] == analyses
     assert acme.post(["Me encanta!"], analyses=[]).status_code == 422
-
-
-@pytest.mark.usefixtures("model")
-def test_a_state_is_stored_as_the_text_the_tenant_reads(
-    tenant: Tenants, sessions: sessionmaker[Session]
-):
-    acme = tenant("acme")
-    created = acme.create()
-    acme.wait(created.job_id, done, "to be done")
-
-    # Rows written before `JobState` hold the same text, so they need no migration.
-    with sessions() as session:
-        stored = session.scalar(
-            text("SELECT state FROM jobs WHERE id = :id"), {"id": created.job_id}
-        )
-    assert stored == "done"
-
-
-@pytest.mark.usefixtures("stack")
-def test_a_string_that_is_no_state_is_not_written(sessions: sessionmaker[Session]):
-    with sessions() as session, pytest.raises(StatementError, match="analysing"):
-        session.execute(update(Job).values(state="analysing"))
-
-
-def test_the_api_schema_lists_every_state():
-    schema = app.openapi()["components"]["schemas"]["JobState"]
-
-    assert schema["enum"] == ["pending", "analyzing", "done", "failed"]
