@@ -17,9 +17,9 @@ from jobs_api.db.models import Tenant, Voice, VoiceIdentity
 from .harness import MATCHING, Harness, at, hear, voice
 from .support import TenantClient, everything
 
-# Nobody's, and with a number that nothing else in the database or the logs has.
-NAME = "Ana Ejemplo 10731"
-MARKER = "10731"
+# Nobody's, and with a word that nothing else in the database or the logs has.
+NAME = "Ana Ejemplo"
+MARKER = "Ejemplo"
 
 
 def set_policy(sessions: sessionmaker[Session], tenant: str, allowed: bool) -> None:
@@ -228,7 +228,7 @@ def test_a_tenant_that_loses_permission_still_reads_and_deletes(
 
 
 INVALID = {
-    "number": json.dumps({"identity": 10731}),
+    "object": json.dumps({"identity": {"name": NAME}}),
     "list": json.dumps({"identity": [NAME]}),
     "extra field": json.dumps({"identity": NAME, "name": NAME}),
     "name as a field": json.dumps({NAME: "name"}),

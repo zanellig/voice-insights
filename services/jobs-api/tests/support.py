@@ -119,7 +119,12 @@ class FakeSentiment:
 
 def everything(record: logging.LogRecord) -> str:
     """All that a log handler could write of the record: its text, its fields and its errors."""
-    parts = [logging.Formatter().format(record), repr(vars(record))]
+    # Without its times and ids: their digits match a number that a test looks for now and then.
+    numbers = {"created", "msecs", "relativeCreated", "thread", "process"}
+    fields = {
+        name: value for name, value in vars(record).items() if name not in numbers
+    }
+    parts = [logging.Formatter().format(record), repr(fields)]
     error = record.exc_info[1] if record.exc_info else None
     while error is not None:
         parts += [repr(error), *traceback.format_exception(error), repr(vars(error))]
