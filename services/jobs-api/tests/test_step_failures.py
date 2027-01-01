@@ -19,7 +19,7 @@ from jobs_api.db.models import JobState
 from jobs_api.lifecycle import JobView
 from jobs_api.results import app
 
-from .support import FakeSentiment, TenantClient, label
+from .support import FakeSentiment, TenantClient, label, words
 
 
 @pytest.fixture(autouse=True)
@@ -114,7 +114,7 @@ def test_exhausted_retries_fail_the_job_with_its_error(
     job = run_job(acme)
 
     assert job.state == JobState.FAILED
-    assert job.error
+    assert "3" in words(job.error)  # retries
     assert job.segments[0].results == []
 
 
@@ -127,5 +127,5 @@ def test_permanent_error_fails_the_job_without_retries(
     job = run_job(acme)
 
     assert job.state == JobState.FAILED
-    assert job.error
+    assert "es" in words(job.error)  # the language of the Job
     assert model.calls == []
