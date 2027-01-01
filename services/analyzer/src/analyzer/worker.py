@@ -60,7 +60,7 @@ def parse(message: dict[str, Any]) -> AnalyzeRequested:
 
 
 def publish(message: BaseModel) -> None:
-    # shortcut: a failed send is still acked and the Job stays analyzing; add a Job timeout if seen.
+    # A failed send is still acked; the Jobs API sends a Job left unanswered again (ADR-0027).
     app.send_task(STORE_RESULT_TASK, args=[message.model_dump(mode="json")])
 
 

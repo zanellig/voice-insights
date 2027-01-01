@@ -91,6 +91,24 @@ def test_rate_limits_each_consumer(gateway: httpx.Client):
 
 
 @pytest.mark.usefixtures("gateway")
+def test_beat_runs_in_the_jobs_api_image():
+    """As the image's user, which cannot write to the working directory (ADR-0027)."""
+    beat = subprocess.run(
+        [
+            *COMPOSE,
+            *("--profile", "gateway", "run", "--rm", "--no-deps", "-T", "jobs-api"),
+            *("timeout", "8", "celery", "-A", "jobs_api.results", "beat"),
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    # `timeout` had to stop it; a beat that cannot start exits by itself.
+    assert beat.returncode == 124, beat.stderr
+
+
+@pytest.mark.usefixtures("gateway")
 def test_jobs_api_is_only_on_the_internal_network():
     ps = subprocess.run(
         [*COMPOSE, "ps", "--format", "json", "jobs-api"],

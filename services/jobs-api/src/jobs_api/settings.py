@@ -1,6 +1,7 @@
 """The Jobs API's configuration. Its composition roots, `http`, `results` and the migrations,
 read it once and pass it down."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,11 @@ class Settings(BaseSettings):
     celery_broker_url: str
     # The quota of a Tenant without a row in `tenants` (ADR-0017).
     default_tenant_quota: int = 4
+    # How long a sent step may go unanswered before it is sent again. Keep it above Celery's
+    # 1 h `visibility_timeout`, after which Redis redelivers a dead worker's message by itself.
+    step_deadline_seconds: float = Field(default=2 * 60 * 60, gt=0)
+    # How many times a step is sent again before its Job fails.
+    max_resends: int = Field(default=3, ge=0)
 
 
 def load() -> Settings:
