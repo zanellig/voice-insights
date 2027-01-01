@@ -235,12 +235,7 @@ def test_a_tenant_that_loses_permission_still_reads_and_deletes(
 ):
     voice_id = voice(hear(jobs, at(0)))
     acme.identify(voice_id, NAME)
-    with sessions.begin() as session:
-        session.execute(
-            update(Tenant)
-            .where(Tenant.id == jobs.tenant)
-            .values(identities_allowed=False)
-        )
+    set_policy(sessions, jobs.tenant, allowed=False)
 
     assert acme.identify(voice_id, NAME).status_code == 403
     assert acme.voice(voice_id).json()["identity"] == NAME
