@@ -97,7 +97,7 @@ class _PrivateRoute(APIRoute):
 class Identity(BaseModel):
     """Who a Voice is: a name or the Tenant's own customer ID. The system never interprets it."""
 
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(extra="forbid")
 
     # Any text but an empty one, and without the NUL character, which Postgres cannot store.
     identity: str = Field(pattern=r"^[^\x00]+$", repr=False)
