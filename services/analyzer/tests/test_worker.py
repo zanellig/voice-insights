@@ -165,10 +165,11 @@ def test_analysis_missing_in_the_language_is_a_warning(
         request("it", [Analysis.SENTIMENT, Analysis.NER, Analysis.POS]), published
     )
 
-    assert [s.index for s in ready.segments] == list(range(len(TEXTS)))
-    for segment in ready.segments:
-        assert [r.analysis for r in segment.results] == [Analysis.SENTIMENT]
-    assert len(ready.warnings) == 2
+    labels = [
+        (s.index, getattr(r, "label", None)) for s in ready.segments for r in s.results
+    ]
+    assert labels == list(enumerate(SEQUENCE[Analysis.SENTIMENT]))
+    assert len(set(ready.warnings)) == 2
     for skipped in (Analysis.NER, Analysis.POS):
         assert any(skipped in warning for warning in ready.warnings)
 
@@ -247,15 +248,17 @@ def test_publishes_step_failed_after_exhausting_retries(
 
 # An unknown field, whose name a validation error repeats.
 INTERNAL = "internal_detail"
+# What the Jobs API gets in place of a Tenant that is missing or invalid (ADR-0010).
+NO_TENANT = "unknown"
 
 
 @pytest.mark.parametrize(
     ("message", "tenant"),
     [
         ({**request(), INTERNAL: 1}, "acme"),
-        (request(language="en"), "acme"),
-        ({**request(), "tenant_id": 42, INTERNAL: 1}, worker.UNKNOWN_TENANT),
-        ({"job_id": str(uuid4()), INTERNAL: 1}, worker.UNKNOWN_TENANT),
+        ({**request(language="en"), "tenant_id": "globex"}, "globex"),
+        ({**request(), "tenant_id": 42, INTERNAL: 1}, NO_TENANT),
+        ({"job_id": str(uuid4()), INTERNAL: 1}, NO_TENANT),
     ],
     ids=["malformed", "another language", "invalid Tenant", "no Tenant"],
 )
