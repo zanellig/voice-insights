@@ -149,7 +149,7 @@ def test_a_language_without_an_analyzer_fails_the_job_and_keeps_its_transcript(
 
     job = jobs.read(job_id)
     assert (job.state, job.language) == (JobState.FAILED, "fr")
-    assert job.error
+    assert "fr" in (job.error or "")
     assert [s.text for s in job.segments] == ["hola che", "buenas"]
     assert jobs.sent() == [job_id]
 
@@ -178,6 +178,15 @@ def test_each_step_has_its_own_resends(jobs: Harness):
 
     assert jobs.states(job_id) == [JobState.FAILED]
     assert jobs.sent() == [job_id] * 6
+
+
+def test_the_error_of_a_lost_job_depends_on_its_step(jobs: Harness):
+    untranscribed, unlabelled = jobs.create_audio(), jobs.create_audio()
+    jobs.lose(untranscribed)
+    jobs.lifecycle.record_result(transcript(jobs, unlabelled))
+    jobs.lose(unlabelled)
+
+    assert jobs.read(untranscribed).error != jobs.read(unlabelled).error
 
 
 def test_a_transcript_after_the_job_was_declared_lost_changes_nothing(jobs: Harness):

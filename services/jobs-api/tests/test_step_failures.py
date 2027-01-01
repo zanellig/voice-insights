@@ -98,7 +98,7 @@ def test_results_after_a_step_failed_change_nothing(
 def test_transient_failure_recovers_within_retries(
     acme: TenantClient, model: FakeSentiment
 ):
-    model.failures = worker.MAX_RETRIES
+    model.failures = 3  # one per retry (ADR-0010)
 
     job = run_job(acme)
 
@@ -109,7 +109,7 @@ def test_transient_failure_recovers_within_retries(
 def test_exhausted_retries_fail_the_job_with_its_error(
     acme: TenantClient, model: FakeSentiment
 ):
-    model.failures = worker.MAX_RETRIES + 1
+    model.failures = 4
 
     job = run_job(acme)
 

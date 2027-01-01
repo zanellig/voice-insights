@@ -208,7 +208,7 @@ def test_a_job_never_answered_fails_and_releases_the_oldest_pending_one(jobs: Ha
 
     lost = jobs.read(first)
     assert lost.state == JobState.FAILED
-    assert lost.error
+    assert "3" in (lost.error or "")  # how many times it was sent
     assert jobs.states(second, third) == [JobState.ANALYZING, JobState.PENDING]
     assert jobs.sent() == [first] * 3 + [second]
 
