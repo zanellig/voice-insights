@@ -110,10 +110,10 @@ def _refused(why: Refusal) -> HTTPException:
     return HTTPException(_REFUSALS[why], why.value)
 
 
-voice = APIRouter(prefix="/voices/{voice_id}", route_class=_PrivateRoute)
+voice_routes = APIRouter(prefix="/voices/{voice_id}", route_class=_PrivateRoute)
 
 
-@voice.get("")
+@voice_routes.get("")
 def get_voice(voice_id: UUID, tenant: Tenant) -> TenantVoice:
     found = voices.read(tenant, voice_id)
     if found is None:
@@ -121,17 +121,17 @@ def get_voice(voice_id: UUID, tenant: Tenant) -> TenantVoice:
     return found
 
 
-@voice.put("/identity", status_code=204)
+@voice_routes.put("/identity", status_code=204)
 def put_identity(voice_id: UUID, body: Identity, tenant: Tenant) -> None:
     refusal = voices.identify(tenant, voice_id, body.identity)
     if refusal is not None:
         raise _refused(refusal)
 
 
-@voice.delete("/identity", status_code=204)
+@voice_routes.delete("/identity", status_code=204)
 def delete_identity(voice_id: UUID, tenant: Tenant) -> None:
     if not voices.delete_identity(tenant, voice_id):
         raise _refused(Refusal.NO_VOICE)
 
 
-app.include_router(voice)
+app.include_router(voice_routes)

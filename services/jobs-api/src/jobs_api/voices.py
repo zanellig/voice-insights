@@ -140,11 +140,11 @@ class TenantVoice(BaseModel):
     """What a Tenant reads about one of its Voices."""
 
     voice_id: UUID
-    identity: str | None = Field(repr=False)
+    identity: str | None = Field(repr=False)  # None until the Tenant gives it one
 
 
 class Refusal(StrEnum):
-    """Why a Voice did not get an identity, as its Tenant reads it."""
+    """Why a request about a Voice is refused, as its Tenant reads it."""
 
     NOT_ALLOWED = "This Tenant's policy does not allow identities"
     NO_VOICE = "Voice not found"
@@ -163,13 +163,13 @@ class Voices:
 
     def read(self, tenant: str, voice_id: UUID) -> TenantVoice | None:
         """The Voice with its identity, or None when this Tenant has no such Voice."""
-        voice = (
+        query = (
             select(Voice.id, VoiceIdentity.identity)
             .outerjoin(VoiceIdentity, VoiceIdentity.voice_id == Voice.id)
             .where(Voice.id == voice_id, Voice.tenant_id == tenant)
         )
         with self._sessions() as session:
-            row = session.execute(voice).first()
+            row = session.execute(query).first()
         return None if row is None else TenantVoice(voice_id=row[0], identity=row[1])
 
     def identify(self, tenant: str, voice_id: UUID, identity: str) -> Refusal | None:
