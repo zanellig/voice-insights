@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import threading
 import time
 import traceback
@@ -85,6 +86,11 @@ def label(job: JobView, segment: int = 0) -> str:
     result = job.segments[segment].results[0]
     assert isinstance(result, SequenceResult), result
     return result.label
+
+
+def words(error: str | None) -> list[str]:
+    """To look for a value in a Job's error, however the sentence around it reads."""
+    return re.findall(r"\w+", error or "")
 
 
 class FakeSentiment:

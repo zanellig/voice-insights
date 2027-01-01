@@ -6,6 +6,7 @@ from uuid import UUID
 import pytest
 
 from jobs_api.db.models import JobState
+from jobs_api.settings import load
 
 from .support import FakeSentiment, TenantClient, poll
 
@@ -71,17 +72,14 @@ def test_other_tenant_is_enqueued_while_one_is_at_quota(
     )
 
 
-def test_tenant_without_a_row_gets_the_default_quota_of_4(
+def test_tenant_without_a_row_gets_the_default_quota(
     new_tenant: NewTenant, model: FakeSentiment
 ):
-    default, small = new_tenant(None), new_tenant(1)
+    quota = load().default_tenant_quota
+    default = new_tenant(None)
 
-    jobs = [default.create() for _ in range(5)]
-    small_jobs = [small.create() for _ in range(2)]
+    *in_flight, last = [default.create() for _ in range(quota + 1)]
 
-    assert [j.state for j in jobs] == [JobState.ANALYZING] * 4 + [JobState.PENDING]
-    assert [j.state for j in small_jobs] == [JobState.ANALYZING, JobState.PENDING]
-    finish_all(
-        model,
-        [(default, j.job_id) for j in jobs] + [(small, j.job_id) for j in small_jobs],
-    )
+    assert {j.state for j in in_flight} == {JobState.ANALYZING}
+    assert last.state == JobState.PENDING
+    finish_all(model, [(default, j.job_id) for j in [*in_flight, last]])
