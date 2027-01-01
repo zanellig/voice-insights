@@ -172,6 +172,19 @@ def test_message_rejects_a_job_id_that_is_not_a_uuid():
         )
 
 
+def test_no_text_of_a_voice_embedding_shows_its_values():
+    """They are biometric data (ADR-0013)."""
+    vector = [0.7310731, 0.7310731]
+    embedding = SpeakerEmbedding(speaker="SPEAKER_00", vector=vector, seconds=12)
+    assert "10731" not in f"{embedding} {embedding!r}"
+
+    with pytest.raises(ValidationError) as refused:
+        SpeakerEmbedding.model_validate(
+            {"speaker": vector, "vector": [vector], "seconds": 12}
+        )
+    assert "10731" not in f"{refused.value} {refused.value!r}"
+
+
 BLOCK_TORCH = """
 import sys
 

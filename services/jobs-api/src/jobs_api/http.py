@@ -1,13 +1,13 @@
 """HTTP transport and composition root. Behind the gateway, which authenticates the Tenant
 (ADR-0020)."""
 
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from contracts import Analysis
+from contracts import Analysis, Language
 from jobs_api import db
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.lifecycle import JobCreated, JobView, Lifecycle
@@ -36,7 +36,7 @@ class TextJob(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     texts: list[str] = Field(min_length=1)
-    lang: Literal["es", "en", "it", "pt"]  # one analyze.<lang> queue each (ADR-0007)
+    lang: Language
     analyses: list[Analysis] = Field(default=[Analysis.SENTIMENT], min_length=1)
 
 

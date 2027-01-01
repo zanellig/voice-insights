@@ -23,114 +23,23 @@ from contracts import (
     Analysis,
     AnalysisReady,
     AnalyzeRequested,
-    SegmentAnalyses,
-    SequenceResult,
     Step,
     StepFailed,
 )
 from jobs_api import broker, http, results
 from jobs_api.broker import CelerySender, celery_app
 from jobs_api.db.models import Job, JobState
-from jobs_api.lifecycle import JobView, Lifecycle
+from jobs_api.lifecycle import Lifecycle
 from jobs_api.settings import load
 
 from .conftest import ALEMBIC_INI
+from .harness import DEADLINE, Crash, Harness, Outbox, expire, ready
 from .support import FakeSentiment, TenantClient, label, poll
 
-DEADLINE = timedelta(hours=2)
-MAX_RESENDS = 2
 # Celery reads the broker's URL from here before it looks at the app's own.
 BROKER_URL = "CELERY_BROKER_WRITE_URL"
 # No process listens here, as when Redis is down.
 DEAD_BROKER = "redis://127.0.0.1:1/0"
-
-
-class Outbox:
-    """A `Sender` that keeps every request it is given, as a broker without workers would."""
-
-    def __init__(self) -> None:
-        self.sent: list[AnalyzeRequested] = []
-
-    def send(self, request: AnalyzeRequested) -> None:
-        self.sent.append(request)
-
-
-class Crash:
-    """A `Sender` of a process that dies between its commit and the send."""
-
-    def send(self, request: AnalyzeRequested) -> None:
-        raise SystemExit(f"killed before sending {request.job_id}")
-
-
-class Harness:
-    """One Tenant's Jobs in real Postgres, under a Lifecycle whose messages the test delivers."""
-
-    def __init__(self, sessions: sessionmaker[Session]):
-        self.tenant = f"tenant-{uuid4()}"
-        self.outbox = Outbox()
-        self.sessions = sessions
-        self.lifecycle = self.restart(self.outbox)
-
-    def restart(self, sender: Outbox | Crash) -> Lifecycle:
-        """Another process on the same database; the Tenant's quota is one Job in flight."""
-        return Lifecycle(self.sessions, sender, default_quota=1)
-
-    def create(self, lifecycle: Lifecycle | None = None) -> UUID:
-        return (
-            (lifecycle or self.lifecycle)
-            .create_text_job(self.tenant, ["Hola"], "es", [Analysis.SENTIMENT])
-            .job_id
-        )
-
-    def read(self, job_id: UUID) -> JobView:
-        job = self.lifecycle.read_job(self.tenant, job_id)
-        assert job is not None
-        return job
-
-    def states(self, *job_ids: UUID) -> list[JobState]:
-        return [self.read(job_id).state for job_id in job_ids]
-
-    def expire(self, job_id: UUID) -> None:
-        """Let the deadline of the Job's last send pass."""
-        expire(self.sessions, job_id)
-
-    def check(self, lifecycle: Lifecycle | None = None) -> None:
-        (lifecycle or self.lifecycle).resend_unanswered(DEADLINE, MAX_RESENDS)
-
-    def lose(self, job_id: UUID) -> None:
-        """Leave the Job unanswered through every re-send, until it fails."""
-        for _ in range(MAX_RESENDS + 1):
-            self.expire(job_id)
-            self.check()
-
-    def sent(self) -> list[UUID]:
-        return [request.job_id for request in self.outbox.sent]
-
-
-def expire(sessions: sessionmaker[Session], job_id: UUID) -> None:
-    with sessions.begin() as session:
-        session.execute(
-            update(Job)
-            .where(Job.id == job_id)
-            .values(sent_at=func.now() - DEADLINE - timedelta(seconds=1))
-        )
-
-
-def ready(job_id: UUID, label: str = "POS") -> AnalysisReady:
-    result = SequenceResult(
-        analysis=Analysis.SENTIMENT, label=label, probabilities={label: 1.0}
-    )
-    return AnalysisReady(
-        job_id=job_id,
-        tenant_id="acme",
-        segments=[SegmentAnalyses(index=0, results=[result])],
-    )
-
-
-@pytest.fixture
-def jobs(stack: TestClient, sessions: sessionmaker[Session]) -> Harness:
-    del stack  # only for its database
-    return Harness(sessions)
 
 
 def test_a_job_is_sent_again_only_after_its_deadline(jobs: Harness):
@@ -249,9 +158,9 @@ def test_a_crash_between_storing_a_job_and_sending_it(jobs: Harness):
 def test_a_crash_between_storing_a_result_and_sending_the_released_job(jobs: Harness):
     first, second = jobs.create(), jobs.create()
     with pytest.raises(SystemExit):
-        jobs.restart(Crash()).record_result(ready(first))
+        jobs.restart(Crash()).record_result(ready(jobs, first))
     # Redis delivers the unacknowledged result again, which changes nothing.
-    jobs.lifecycle.record_result(ready(first))
+    jobs.lifecycle.record_result(ready(jobs, first))
     assert jobs.states(first, second) == [JobState.DONE, JobState.ANALYZING]
     assert jobs.sent() == [first]
 
@@ -281,9 +190,9 @@ def test_a_late_first_result_and_the_one_of_the_resend_change_the_job_once(
     jobs.expire(first)
     jobs.check()
 
-    jobs.lifecycle.record_result(ready(first, "POS"))
+    jobs.lifecycle.record_result(ready(jobs, first, "POS"))
     done = jobs.read(first)
-    jobs.lifecycle.record_result(ready(first, "NEG"))
+    jobs.lifecycle.record_result(ready(jobs, first, "NEG"))
 
     assert (done.state, label(done)) == (JobState.DONE, "POS")
     assert jobs.read(first) == done
@@ -312,7 +221,7 @@ def test_a_result_after_the_job_was_declared_lost_changes_nothing(
     lost = jobs.read(first)
 
     jobs.lifecycle.record_result(
-        ready(first)
+        ready(jobs, first)
         if kind == "labels"
         else StepFailed(
             job_id=first,
@@ -332,7 +241,7 @@ def test_a_result_after_the_job_was_declared_lost_changes_nothing(
 
 def test_finished_and_pending_jobs_are_never_sent_again(jobs: Harness):
     done, running, pending = (jobs.create() for _ in range(3))
-    jobs.lifecycle.record_result(ready(done))
+    jobs.lifecycle.record_result(ready(jobs, done))
     jobs.expire(done)
     jobs.expire(pending)
 

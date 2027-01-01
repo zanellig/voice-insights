@@ -13,13 +13,20 @@ from pydantic import BaseModel, ConfigDict, Field
 
 # The Celery task that consumes each message (ADR-0014). Renaming one, or a queue, strands the
 # messages already in Redis and needs both sides deployed together.
+TRANSCRIBE_TASK = "transcriber.transcribe"  # TranscribeRequested
 ANALYZE_TASK = "analyzer.analyze"  # AnalyzeRequested
-STORE_RESULT_TASK = "jobs_api.store_result"  # AnalysisReady, StepFailed
+STORE_RESULT_TASK = "jobs_api.store_result"  # what every worker answers
+
+TRANSCRIBE_QUEUE = "transcribe"
 RESULTS_QUEUE = "results"  # every worker publishes here; the Jobs API consumes it
 
 
+# The languages with an Analyzer, each on its own queue (ADR-0007).
+Language = Literal["es", "en", "it", "pt"]
+
+
 def analyze_queue(language: str) -> str:
-    """The queue of the Analyzer that serves `language` (ADR-0007)."""
+    """The queue of the Analyzer that serves `language`, one of `Language`."""
     return f"analyze.{language}"
 
 
@@ -28,7 +35,8 @@ Seconds = Annotated[float, Field(ge=0)]
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # A validation error would otherwise quote what it refuses, which may be a voice embedding.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
 class Step(StrEnum):
@@ -80,10 +88,14 @@ class Segment(_Model):
 
 
 class SpeakerEmbedding(_Model):
-    """Diarization embedding of one Speaker, matched against the Tenant's Voices (ADR-0013)."""
+    """Diarization embedding of one Speaker, matched against the Tenant's Voices (ADR-0013).
+
+    Biometric data: no log, error text or Celery record may show its values. Celery copies the
+    start of a task's arguments into its message's headers, so publish it with an `argsrepr`.
+    """
 
     speaker: str
-    vector: list[float] = Field(min_length=1)
+    vector: list[float] = Field(min_length=1, repr=False)
     seconds: Seconds = Field(
         description="Seconds of speech by this Speaker in the Transcript"
     )
@@ -91,7 +103,10 @@ class SpeakerEmbedding(_Model):
 
 class _Message(_Model):
     job_id: UUID
-    tenant_id: str = Field(description="For logging only")
+    tenant_id: str = Field(
+        description="The Job's Tenant. A worker answers with the one it was sent: a result that"
+        " names another is ignored, and its Job stays unanswered"
+    )
 
 
 class TranscribeOptions(_Model):
@@ -216,11 +231,14 @@ __all__ = [
     "ANALYZE_TASK",
     "RESULTS_QUEUE",
     "STORE_RESULT_TASK",
+    "TRANSCRIBE_QUEUE",
+    "TRANSCRIBE_TASK",
     "Analysis",
     "AnalysisReady",
     "AnalysisResult",
     "AnalyzeRequested",
     "Entity",
+    "Language",
     "MultiLabelResult",
     "NerResult",
     "PosResult",
