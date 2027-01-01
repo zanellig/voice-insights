@@ -7,6 +7,7 @@ from pydantic import BaseModel, ValidationError
 
 from contracts import (
     AnalysisReady,
+    AnalyzeRequested,
     SpeakerEmbedding,
     StepFailed,
     TranscribeRequested,
@@ -22,11 +23,14 @@ def hate_speech(**labels: object) -> Fields:
 
 
 AUDIO: Fields = {"audio_uri": "s3://audio/1.wav"}
+TEXTS: Fields = {"language": "es", "analyses": ["sentiment"], "segments": []}
 FAILURE: Fields = {"step": "analyze", "error": "boom", "permanent": True}
 # A message that one service may send another, and the same one with a mistake.
 MISTAKES: dict[str, tuple[type[BaseModel], Fields, Fields]] = {
     "unknown field": (TranscribeRequested, AUDIO, {**AUDIO, "optoins": {}}),
-    "another step": (TranscribeRequested, AUDIO, {**AUDIO, "step": "analyze"}),
+    "audio to analyze": (TranscribeRequested, AUDIO, {**AUDIO, "step": "analyze"}),
+    "texts to transcribe": (AnalyzeRequested, TEXTS, {**TEXTS, "step": "transcribe"}),
+    "unknown Analysis": (AnalyzeRequested, TEXTS, {**TEXTS, "analyses": ["summary"]}),
     "another result's shape": (
         AnalysisReady,
         hate_speech(labels=["hateful"]),
