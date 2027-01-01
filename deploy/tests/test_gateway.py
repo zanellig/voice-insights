@@ -74,7 +74,9 @@ def test_tenant_cannot_read_another_tenants_job(gateway: httpx.Client):
 def test_voices_are_reached_with_a_key_only(gateway: httpx.Client):
     url = f"/voices/{uuid4()}"
     assert gateway.get(url).status_code == 401
-    assert gateway.get(url, headers=INITECH).json() == {"detail": "Voice not found"}
+    missing = gateway.get(url, headers=INITECH)
+    assert missing.status_code == 404
+    assert "detail" in missing.json()  # from the Jobs API; APISIX says `error_msg`
 
     # No Tenant may name its Voices before the operator allows it.
     body = {"identity": "C-10492"}
