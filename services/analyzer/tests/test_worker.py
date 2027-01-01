@@ -173,6 +173,18 @@ def test_analysis_missing_in_the_language_is_a_warning(
         assert any(skipped in warning for warning in ready.warnings)
 
 
+@pytest.mark.usefixtures("fakes")
+def test_a_repeated_message_gets_the_same_answer(published: Published):
+    """Redis may deliver it twice (ADR-0010), so nothing of the first time may stay."""
+    message = request()
+
+    worker.analyze_job(message)
+    worker.analyze_job(message)
+
+    first, second = published
+    assert first == second
+
+
 def test_two_labels_from_a_model_that_should_give_one_fail_the_job(
     published: Published, monkeypatch: pytest.MonkeyPatch
 ):
