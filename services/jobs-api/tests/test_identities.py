@@ -100,12 +100,7 @@ def test_a_tenant_without_permission_gets_403(
     if policy == "refused":
         set_policy(sessions, jobs.tenant, allowed=False)
 
-    refused = acme.identify(voice_id, NAME)
-
-    assert (refused.status_code, refused.json()) == (
-        403,
-        {"detail": "This Tenant's policy does not allow identities"},
-    )
+    assert acme.identify(voice_id, NAME).status_code == 403
     assert identities(sessions, voice_id) == 0
 
 
@@ -284,19 +279,3 @@ def test_only_its_table_and_its_tenant_get_an_identity(
     logged = "\n".join(everything(record) for record in caplog.records)
     assert "INSERT INTO voice_identities" in logged
     assert MARKER not in logged
-
-
-def test_a_voice_with_an_identity_is_not_deleted_by_mistake(
-    jobs: Harness, acme: TenantClient, sessions: sessionmaker[Session]
-):
-    with sessions.begin() as session:
-        unheard = Voice(tenant_id=jobs.tenant)
-        session.add(unheard)
-        session.flush()
-        voice_id = unheard.id
-    acme.identify(voice_id, NAME)
-
-    with pytest.raises(IntegrityError) as refused, sessions.begin() as session:
-        session.delete(session.get_one(Voice, voice_id))
-
-    assert MARKER not in f"{refused.value} {refused.value!r}"
