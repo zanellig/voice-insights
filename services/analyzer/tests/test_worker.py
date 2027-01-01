@@ -10,6 +10,7 @@ import pytest
 from analyzer import Analyzer, models, worker
 from analyzer.models import Prediction, Predictor, TokenPrediction, TokenPredictor
 from contracts import (
+    STORE_RESULT_TASK,
     Analysis,
     AnalysisReady,
     AnalyzeRequested,
@@ -122,7 +123,7 @@ def request(language: str = "es", analyses: list[Analysis] | None = None) -> Mes
 def run(message: Message, published: Published) -> AnalysisReady:
     worker.analyze_job(message)
     [(name, [ready])] = published[-1:]
-    assert name == "jobs_api.store_result"
+    assert name == STORE_RESULT_TASK
     return AnalysisReady.model_validate(ready)
 
 
@@ -237,7 +238,7 @@ def test_publishes_step_failed_after_exhausting_retries(
     assert model.calls == 1 + worker.MAX_RETRIES
     assert countdowns == [2.0, 4.0, 8.0]  # BACKOFF_SECONDS, doubling
     [(name, [failure])] = published
-    assert name == "jobs_api.store_result"
+    assert name == STORE_RESULT_TASK
     assert StepFailed.model_validate(failure).model_dump(mode="json") == {
         "job_id": message["job_id"],
         "tenant_id": "acme",

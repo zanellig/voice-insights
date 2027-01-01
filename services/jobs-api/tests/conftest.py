@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from analyzer import models
 from analyzer.models import Predictor
 from analyzer.worker import app as analyzer_app
+from contracts import RESULTS_QUEUE, analyze_queue
 from jobs_api import db
 from jobs_api.db.models import Tenant
 from jobs_api.http import app
@@ -69,14 +70,16 @@ def stack(
             "jobs_api.results",
             "worker",
             "-Q",
-            "results",
+            RESULTS_QUEUE,
             "--pool=solo",
             "--loglevel=WARNING",
         ]
     )
     try:
         with (
-            start_worker(analyzer_app, queues=["analyze.es"], perform_ping_check=False),
+            start_worker(
+                analyzer_app, queues=[analyze_queue("es")], perform_ping_check=False
+            ),
             TestClient(app) as client,
         ):
             yield client

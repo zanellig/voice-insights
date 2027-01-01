@@ -6,6 +6,8 @@ import pytest
 
 from analyzer import Analyzer, worker
 from contracts import (
+    RESULTS_QUEUE,
+    STORE_RESULT_TASK,
     Analysis,
     AnalysisReady,
     SegmentAnalyses,
@@ -39,7 +41,7 @@ def run_job(acme: TenantClient) -> JobView:
 
 def publish_result(message: AnalysisReady | StepFailed) -> None:
     app.send_task(
-        "jobs_api.store_result", args=[message.model_dump(mode="json")], queue="results"
+        STORE_RESULT_TASK, args=[message.model_dump(mode="json")], queue=RESULTS_QUEUE
     )
 
 

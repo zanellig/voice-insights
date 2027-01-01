@@ -1,11 +1,9 @@
 """Celery for the Jobs API (ADR-0014): the app it consumes `results` on, and the Lifecycle's
-production `Sender`, which knows the Analyzer's task and queue names."""
+production `Sender`."""
 
 from celery import Celery
 
-from contracts import AnalyzeRequested
-
-ANALYZE = "analyzer.analyze"
+from contracts import ANALYZE_TASK, AnalyzeRequested, analyze_queue
 
 
 def celery_app(broker_url: str) -> Celery:
@@ -17,14 +15,14 @@ def celery_app(broker_url: str) -> Celery:
 
 
 class CelerySender:
-    """Sends each `AnalyzeRequested` to the Analyzer of its language, on `analyze.<lang>`."""
+    """Sends each `AnalyzeRequested` to the Analyzer of its language."""
 
     def __init__(self, app: Celery):
         self._app = app
 
     def send(self, request: AnalyzeRequested) -> None:
         self._app.send_task(
-            ANALYZE,
+            ANALYZE_TASK,
             args=[request.model_dump(mode="json")],
-            queue=f"analyze.{request.language}",
+            queue=analyze_queue(request.language),
         )
