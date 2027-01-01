@@ -1,6 +1,6 @@
 routes:
   - id: jobs-api
-    uris: ["/jobs", "/jobs/*"]
+    uris: ["/jobs", "/jobs/*", "/voices/*"]
     upstream:
       type: roundrobin
       nodes:

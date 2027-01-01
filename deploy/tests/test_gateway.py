@@ -4,6 +4,7 @@ import json
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -68,6 +69,18 @@ def test_tenant_cannot_read_another_tenants_job(gateway: httpx.Client):
 
     assert gateway.get(url, headers=INITECH).status_code == 200
     assert gateway.get(url, headers=UMBRELLA).status_code == 404
+
+
+def test_voices_are_reached_with_a_key_only(gateway: httpx.Client):
+    url = f"/voices/{uuid4()}"
+    assert gateway.get(url).status_code == 401
+    assert gateway.get(url, headers=INITECH).json() == {"detail": "Voice not found"}
+
+    # No Tenant may name its Voices before the operator allows it.
+    body = {"identity": "C-10492"}
+    assert gateway.put(f"{url}/identity", json=body).status_code == 401
+    refused = gateway.put(f"{url}/identity", json=body, headers=INITECH)
+    assert refused.status_code == 403
 
 
 def test_gateway_overwrites_a_spoofed_identity_header(gateway: httpx.Client):
