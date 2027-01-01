@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from uuid import UUID, uuid4
 
 import pytest
@@ -202,6 +202,27 @@ def test_of_two_identities_given_together_the_first_stays(
         assert second.result(10).status_code == 409
 
     assert acme.voice(voice_id).json()["identity"] == "1"
+
+
+def test_no_identity_appears_once_the_permission_is_withdrawn(
+    jobs: Harness, acme: TenantClient, sessions: sessionmaker[Session]
+):
+    voice_id = voice(hear(jobs, at(0)))
+
+    def withdraw() -> int | None:
+        set_policy(sessions, jobs.tenant, allowed=False)
+        return identities(sessions, voice_id)
+
+    with ThreadPoolExecutor(2) as others:
+        with sessions.begin() as busy:
+            busy.get_one(Voice, voice_id, with_for_update={"key_share": True})
+            others.submit(acme.identify, voice_id, NAME)
+            jobs.wait_until_blocked("the identity")
+            withdrawn = others.submit(withdraw)
+            wait([withdrawn], timeout=1)  # it may have to wait for the identity
+        stored = withdrawn.result(10)
+
+    assert identities(sessions, voice_id) == stored
 
 
 def test_a_tenant_that_loses_permission_still_reads_and_deletes(

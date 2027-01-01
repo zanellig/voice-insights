@@ -178,8 +178,9 @@ class Voices:
         Never replaces another identity. Giving the same one again changes nothing.
         """
         with self._sessions.begin() as session:
+            # Locked, so nobody withdraws the permission between this check and the commit.
             allowed = select(Tenant.identities_allowed).where(Tenant.id == tenant)
-            if not session.scalar(allowed):
+            if not session.scalar(allowed.with_for_update(read=True)):
                 return Refusal.NOT_ALLOWED
             if not _lock(session, tenant, voice_id):
                 return Refusal.NO_VOICE
