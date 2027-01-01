@@ -13,7 +13,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobs_api.db.models import Tenant, Voice, VoiceIdentity
-from jobs_api.voices import Refusal, Voices
 
 from .harness import MATCHING, Harness, at, hear, voice
 from .support import TenantClient, everything
@@ -192,21 +191,22 @@ def test_another_identity_does_not_replace_the_first(jobs: Harness, acme: Tenant
     assert acme.identify(voice_id, "C-10492").status_code == 204
 
 
-def test_of_identities_given_together_one_stays(
-    jobs: Harness, sessions: sessionmaker[Session]
+def test_of_two_identities_given_together_the_first_stays(
+    jobs: Harness, acme: TenantClient, sessions: sessionmaker[Session]
 ):
-    voice_id, voices = voice(hear(jobs, at(0))), Voices(sessions)
+    voice_id = voice(hear(jobs, at(0)))
 
-    def identify(i: int) -> Refusal | None:
-        return voices.identify(jobs.tenant, voice_id, f"C-{i}")
+    with ThreadPoolExecutor(1) as other:
+        with sessions.begin() as first:
+            first.get_one(Voice, voice_id, with_for_update={"key_share": True})
+            row = VoiceIdentity(voice_id=voice_id, tenant_id=jobs.tenant, identity="1")
+            first.add(row)
+            first.flush()
+            second = other.submit(acme.identify, voice_id, "2")
+            jobs.wait_until_blocked("the second identity")
+        assert second.result(10).status_code == 409
 
-    with ThreadPoolExecutor(8) as callers:
-        refusals = list(callers.map(identify, range(8)))
-
-    assert sorted(map(str, refusals)) == sorted(["None"] + [Refusal.TAKEN.value] * 7)
-    stored = voices.read(jobs.tenant, voice_id)
-    assert stored is not None
-    assert stored.identity == f"C-{refusals.index(None)}"
+    assert acme.voice(voice_id).json()["identity"] == "1"
 
 
 def test_a_tenant_that_loses_permission_still_reads_and_deletes(
