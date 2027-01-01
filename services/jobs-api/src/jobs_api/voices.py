@@ -1,21 +1,25 @@
-"""The Voices of each Tenant: recognises the same voice across its Jobs (ADR-0013, ADR-0018)."""
+"""The Voices of each Tenant: recognises the same voice across its Jobs (ADR-0013, ADR-0018), and
+keeps the identity the Tenant gives each Voice (ADR-0016)."""
 
 import logging
 from collections import Counter
+from enum import StrEnum
 from math import hypot, inf
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from contracts import SpeakerEmbedding
 from jobs_api.db.models import (
     EMBEDDING_SIZE,
     Job,
     SpeakerVoice,
+    Tenant,
     Voice,
     VoiceEmbedding,
+    VoiceIdentity,
 )
 
 log = logging.getLogger(__name__)
@@ -130,3 +134,80 @@ def _remember(
     session.execute(
         delete(VoiceEmbedding).where(*of_voice, VoiceEmbedding.id.not_in(latest))
     )
+
+
+class TenantVoice(BaseModel):
+    """What a Tenant reads about one of its Voices."""
+
+    voice_id: UUID
+    identity: str | None = Field(repr=False)
+
+
+class Refusal(StrEnum):
+    """Why a Voice did not get an identity, as its Tenant reads it."""
+
+    NOT_ALLOWED = "This Tenant's policy does not allow identities"
+    NO_VOICE = "Voice not found"
+    TAKEN = "The Voice already has another identity; delete it first"
+
+
+class Voices:
+    """Every Tenant's Voices, as it reads them and says who they are (ADR-0016).
+
+    An identity is personal data: it is stored in one table, and no log, error or message to a
+    worker has it. A Voice of another Tenant is answered as one that does not exist.
+    """
+
+    def __init__(self, sessions: sessionmaker[Session]):
+        self._sessions = sessions
+
+    def read(self, tenant: str, voice_id: UUID) -> TenantVoice | None:
+        """The Voice with its identity, or None when this Tenant has no such Voice."""
+        voice = (
+            select(Voice.id, VoiceIdentity.identity)
+            .outerjoin(VoiceIdentity, VoiceIdentity.voice_id == Voice.id)
+            .where(Voice.id == voice_id, Voice.tenant_id == tenant)
+        )
+        with self._sessions() as session:
+            row = session.execute(voice).first()
+        return None if row is None else TenantVoice(voice_id=row[0], identity=row[1])
+
+    def identify(self, tenant: str, voice_id: UUID, identity: str) -> Refusal | None:
+        """Give the Voice this identity, if the Tenant's policy allows it (ADR-0015).
+
+        Never replaces another identity. Giving the same one again changes nothing.
+        """
+        with self._sessions.begin() as session:
+            allowed = select(Tenant.identities_allowed).where(Tenant.id == tenant)
+            if not session.scalar(allowed):
+                return Refusal.NOT_ALLOWED
+            if not _lock(session, tenant, voice_id):
+                return Refusal.NO_VOICE
+            stored = session.get(VoiceIdentity, voice_id)
+            if stored is None:
+                session.add(
+                    VoiceIdentity(
+                        voice_id=voice_id, tenant_id=tenant, identity=identity
+                    )
+                )
+            elif stored.identity != identity:
+                return Refusal.TAKEN
+            return None
+
+    def delete_identity(self, tenant: str, voice_id: UUID) -> bool:
+        """Delete the Voice's identity, if it has one, whatever the Tenant's policy says now.
+        False when this Tenant has no such Voice."""
+        with self._sessions.begin() as session:
+            if not _lock(session, tenant, voice_id):
+                return False
+            session.execute(
+                delete(VoiceIdentity).where(VoiceIdentity.voice_id == voice_id)
+            )
+            return True
+
+
+def _lock(session: Session, tenant: str, voice_id: UUID) -> bool:
+    """Whether the Tenant has this Voice. Holds it until the transaction ends, so that changes to
+    its identity run one at a time; recognising it in a Job does not wait."""
+    voice = select(Voice.id).where(Voice.id == voice_id, Voice.tenant_id == tenant)
+    return session.scalar(voice.with_for_update(key_share=True)) is not None

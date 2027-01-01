@@ -1,5 +1,6 @@
 """What the Jobs API tests drive and observe: a Tenant's client and a fake Spanish model."""
 
+import json
 import logging
 import threading
 import time
@@ -58,6 +59,25 @@ class TenantClient:
     ) -> JobView:
         """The Job once `until` holds for it."""
         return poll(lambda: self.read(job_id), until, f"Job {job_id} {what}")
+
+    def voice(self, voice_id: UUID):
+        return self._client.get(f"/voices/{voice_id}", headers=self._headers)
+
+    def identify(self, voice_id: UUID, identity: str):
+        return self.put_identity(voice_id, json.dumps({"identity": identity}))
+
+    def put_identity(self, voice_id: UUID, body: str):
+        """PUT any text as the JSON body."""
+        return self._client.put(
+            f"/voices/{voice_id}/identity",
+            content=body,
+            headers={**self._headers, "Content-Type": "application/json"},
+        )
+
+    def delete_identity(self, voice_id: UUID):
+        return self._client.delete(
+            f"/voices/{voice_id}/identity", headers=self._headers
+        )
 
 
 def label(job: JobView, segment: int = 0) -> str:
