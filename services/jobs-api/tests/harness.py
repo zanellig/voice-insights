@@ -4,7 +4,7 @@ from datetime import timedelta
 from math import cos, radians, sin
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from contracts import (
@@ -97,9 +97,12 @@ class Harness:
             self.expire(job_id)
             self.check()
 
-    def wait_until_blocked(self, what: str) -> None:
-        """Wait until some transaction waits for a lock that another one holds."""
-        waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    def wait_until_blocked(self, holder: Session, what: str) -> None:
+        """Wait until some transaction waits for a lock that `holder` has."""
+        pid = holder.scalar(select(func.pg_backend_pid()))
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
+        ).bindparams(pid=pid)
         with self.sessions() as session:
             poll(lambda: session.scalar(waiting), bool, f"{what} to wait for a lock")
 

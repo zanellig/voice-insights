@@ -252,7 +252,7 @@ def test_a_result_that_waits_for_its_job_sees_what_became_of_it(jobs: Harness):
         job = other.get_one(Job, job_id, with_for_update=True)
         result = Thread(target=jobs.lifecycle.record_result, args=[ready(jobs, job_id)])
         result.start()
-        jobs.wait_until_blocked("the result")
+        jobs.wait_until_blocked(other, "the result")
         job.state, job.error = JobState.FAILED, "lost"
     result.join(10)
 

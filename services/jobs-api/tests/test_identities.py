@@ -3,13 +3,14 @@
 import json
 import logging
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.errors import LockNotAvailable
 from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from jobs_api.db.models import Tenant, Voice, VoiceIdentity
@@ -201,31 +202,32 @@ def test_of_two_identities_given_together_the_first_stays(
             first.add(row)
             first.flush()
             second = other.submit(acme.identify, voice_id, "2")
-            jobs.wait_until_blocked("the second identity")
+            jobs.wait_until_blocked(first, "the second identity")
         assert second.result(10).status_code == 409
 
     assert acme.voice(voice_id).json()["identity"] == "1"
 
 
-def test_no_identity_appears_once_the_permission_is_withdrawn(
+def test_the_permission_cannot_be_withdrawn_while_an_identity_is_being_given(
     jobs: Harness, acme: TenantClient, sessions: sessionmaker[Session]
 ):
     voice_id = voice(hear(jobs, at(0)))
 
-    def withdraw() -> int | None:
-        set_policy(sessions, jobs.tenant, allowed=False)
-        return identities(sessions, voice_id)
-
-    with ThreadPoolExecutor(2) as others:
+    with ThreadPoolExecutor(1) as other:
         with sessions.begin() as busy:
             busy.get_one(Voice, voice_id, with_for_update={"key_share": True})
-            others.submit(acme.identify, voice_id, NAME)
-            jobs.wait_until_blocked("the identity")
-            withdrawn = others.submit(withdraw)
-            wait([withdrawn], timeout=1)  # it may have to wait for the identity
-        stored = withdrawn.result(10)
+            given = other.submit(acme.identify, voice_id, NAME)
+            jobs.wait_until_blocked(busy, "the identity")
+            with sessions() as policy:
+                policy.execute(text("SET LOCAL lock_timeout = '200ms'"))
+                withdrawal = update(Tenant).where(Tenant.id == jobs.tenant)
+                with pytest.raises(OperationalError) as refused:
+                    policy.execute(withdrawal.values(identities_allowed=False))
+            assert isinstance(refused.value.orig, LockNotAvailable)
+        assert given.result().status_code == 204
 
-    assert identities(sessions, voice_id) == stored
+    set_policy(sessions, jobs.tenant, allowed=False)
+    assert acme.voice(voice_id).json()["identity"] == NAME
 
 
 def test_a_tenant_that_loses_permission_still_reads_and_deletes(
