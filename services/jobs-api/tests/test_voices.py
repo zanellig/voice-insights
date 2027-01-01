@@ -1,12 +1,8 @@
-"""The Voices that Transcripts with synthetic embeddings give each Speaker (ADR-0013, ADR-0018).
-
-Every embedding here is `at(degrees)`, so the similarity of two of them is the cosine of the
-angle between them.
-"""
+"""The Voices that Transcripts with synthetic embeddings give each Speaker (ADR-0013, ADR-0018)."""
 
 import random
 from concurrent.futures import ThreadPoolExecutor
-from math import cos, hypot, nan, radians, sin, sumprod
+from math import cos, hypot, nan, radians, sumprod
 from uuid import UUID, uuid4
 
 import pytest
@@ -16,7 +12,7 @@ from sqlalchemy import create_engine, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from contracts import Segment, SpeakerEmbedding, TranscriptReady
+from contracts import SpeakerEmbedding
 from jobs_api.db.models import (
     EMBEDDING_SIZE,
     Job,
@@ -25,13 +21,10 @@ from jobs_api.db.models import (
     Voice,
     VoiceEmbedding,
 )
-from jobs_api.lifecycle import JobView
 from jobs_api.settings import load
 from jobs_api.voices import VoiceMatching, recognise
 
-from .harness import Harness, ready
-
-MATCHING = VoiceMatching(threshold=0.9)  # up to 25 degrees
+from .harness import MATCHING, Harness, at, hear, transcript, voice
 
 
 @pytest.fixture
@@ -39,40 +32,6 @@ def jobs(stack: TestClient, sessions: sessionmaker[Session]) -> Harness:
     """A Tenant of its own, with recognition on."""
     del stack  # only for its migrated database
     return Harness(sessions, MATCHING)
-
-
-def at(degrees: float) -> list[float]:
-    angle = radians(degrees)
-    return [cos(angle), sin(angle)] + [0.0] * (EMBEDDING_SIZE - 2)
-
-
-def transcript(
-    jobs: Harness, job_id: UUID, *vectors: list[float], seconds: float = 60
-) -> TranscriptReady:
-    """A Transcript whose Speakers, in order, have these embeddings."""
-    return TranscriptReady(
-        job_id=job_id,
-        tenant_id=jobs.tenant,
-        language="es",
-        language_probability=1,
-        segments=[Segment(index=0, text="hola", speaker="SPEAKER_00")],
-        speaker_embeddings=[
-            SpeakerEmbedding(speaker=f"SPEAKER_{i:02}", vector=vector, seconds=seconds)
-            for i, vector in enumerate(vectors)
-        ],
-    )
-
-
-def hear(jobs: Harness, *vectors: list[float], seconds: float = 60) -> JobView:
-    """A Job of the Tenant after its Transcript, finished so that its next one can start."""
-    job_id = jobs.create_audio()
-    jobs.lifecycle.record_result(transcript(jobs, job_id, *vectors, seconds=seconds))
-    jobs.lifecycle.record_result(ready(jobs, job_id))
-    return jobs.read(job_id)
-
-
-def voice(job: JobView, speaker: str = "SPEAKER_00") -> UUID:
-    return job.voices[speaker].voice_id
 
 
 def test_the_same_voice_in_two_jobs_is_one_voice(jobs: Harness):

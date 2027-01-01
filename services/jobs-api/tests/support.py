@@ -1,7 +1,9 @@
 """What the Jobs API tests drive and observe: a Tenant's client and a fake Spanish model."""
 
+import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from uuid import UUID
 
@@ -93,3 +95,13 @@ class FakeSentiment:
             Prediction(output=label, probas={label: 0.9})
             for label in (self.labels.get(t, "POS") for t in texts)
         ]
+
+
+def everything(record: logging.LogRecord) -> str:
+    """All that a log handler could write of the record: its text, its fields and its errors."""
+    parts = [logging.Formatter().format(record), repr(vars(record))]
+    error = record.exc_info[1] if record.exc_info else None
+    while error is not None:
+        parts += [repr(error), *traceback.format_exception(error), repr(vars(error))]
+        error = error.__cause__ or error.__context__
+    return "\n".join(parts)

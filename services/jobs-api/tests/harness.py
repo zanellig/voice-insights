@@ -1,6 +1,7 @@
 """Jobs under a Lifecycle whose messages the test delivers, loses or repeats itself."""
 
 from datetime import timedelta
+from math import cos, radians, sin
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, update
@@ -9,11 +10,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from contracts import (
     Analysis,
     AnalysisReady,
+    Segment,
     SegmentAnalyses,
     SequenceResult,
+    SpeakerEmbedding,
     TranscribeOptions,
+    TranscriptReady,
 )
-from jobs_api.db.models import Job, JobState
+from jobs_api.db.models import EMBEDDING_SIZE, Job, JobState
 from jobs_api.lifecycle import JobView, Lifecycle, StepRequest
 from jobs_api.voices import VoiceMatching
 
@@ -113,3 +117,41 @@ def ready(jobs: Harness, job_id: UUID, label: str = "POS") -> AnalysisReady:
         tenant_id=jobs.tenant,
         segments=[SegmentAnalyses(index=0, results=[result])],
     )
+
+
+MATCHING = VoiceMatching(threshold=0.9)  # embeddings up to 25 degrees apart
+
+
+def at(degrees: float) -> list[float]:
+    """An embedding whose similarity to another is the cosine of the angle between them."""
+    angle = radians(degrees)
+    return [cos(angle), sin(angle)] + [0.0] * (EMBEDDING_SIZE - 2)
+
+
+def transcript(
+    jobs: Harness, job_id: UUID, *vectors: list[float], seconds: float = 60
+) -> TranscriptReady:
+    """A Transcript whose Speakers, in order, have these embeddings."""
+    return TranscriptReady(
+        job_id=job_id,
+        tenant_id=jobs.tenant,
+        language="es",
+        language_probability=1,
+        segments=[Segment(index=0, text="hola", speaker="SPEAKER_00")],
+        speaker_embeddings=[
+            SpeakerEmbedding(speaker=f"SPEAKER_{i:02}", vector=vector, seconds=seconds)
+            for i, vector in enumerate(vectors)
+        ],
+    )
+
+
+def hear(jobs: Harness, *vectors: list[float], seconds: float = 60) -> JobView:
+    """A Job of the Tenant after its Transcript, finished so that its next one can start."""
+    job_id = jobs.create_audio()
+    jobs.lifecycle.record_result(transcript(jobs, job_id, *vectors, seconds=seconds))
+    jobs.lifecycle.record_result(ready(jobs, job_id))
+    return jobs.read(job_id)
+
+
+def voice(job: JobView, speaker: str = "SPEAKER_00") -> UUID:
+    return job.voices[speaker].voice_id
