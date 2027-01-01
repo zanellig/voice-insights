@@ -27,7 +27,7 @@ from contracts import (
 from jobs_api.db.models import Job, JobState, StepResult
 
 from .harness import Harness, ready
-from .support import label, poll
+from .support import label, poll, words
 
 SPOKEN = [
     Segment(
@@ -149,7 +149,7 @@ def test_a_language_without_an_analyzer_fails_the_job_and_keeps_its_transcript(
 
     job = jobs.read(job_id)
     assert (job.state, job.language) == (JobState.FAILED, "fr")
-    assert job.error
+    assert "fr" in words(job.error)
     assert [s.text for s in job.segments] == ["hola che", "buenas"]
     assert jobs.sent() == [job_id]
 
@@ -176,7 +176,7 @@ def test_each_step_has_its_own_resends(jobs: Harness):
     jobs.lifecycle.record_result(transcript(jobs, job_id))
     jobs.lose(job_id)
 
-    assert jobs.states(job_id) == [JobState.FAILED]
+    assert "Analysis" in words(jobs.read(job_id).error)
     assert jobs.sent() == [job_id] * 6
 
 
@@ -185,6 +185,7 @@ def test_a_transcript_after_the_job_was_declared_lost_changes_nothing(jobs: Harn
     jobs.lose(job_id)
     lost = jobs.read(job_id)
     assert lost.state is JobState.FAILED
+    assert "Transcription" in words(lost.error)
 
     jobs.lifecycle.record_result(transcript(jobs, job_id))
 

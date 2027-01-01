@@ -35,7 +35,7 @@ from jobs_api.voices import VoiceMatching
 
 from .conftest import ALEMBIC_INI
 from .harness import DEADLINE, Crash, Harness, Outbox, expire, ready
-from .support import FakeSentiment, TenantClient, label, poll
+from .support import FakeSentiment, TenantClient, label, poll, words
 
 # Celery reads the broker's URL from here before it looks at the app's own.
 BROKER_URL = "CELERY_BROKER_WRITE_URL"
@@ -208,7 +208,7 @@ def test_a_job_never_answered_fails_and_releases_the_oldest_pending_one(jobs: Ha
 
     lost = jobs.read(first)
     assert lost.state == JobState.FAILED
-    assert lost.error
+    assert "3" in words(lost.error)  # how many times it was sent
     assert jobs.states(second, third) == [JobState.ANALYZING, JobState.PENDING]
     assert jobs.sent() == [first] * 3 + [second]
 
