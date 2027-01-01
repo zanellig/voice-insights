@@ -100,7 +100,10 @@ def test_a_tenant_without_permission_gets_403(
     if policy == "refused":
         set_policy(sessions, jobs.tenant, allowed=False)
 
-    assert acme.identify(voice_id, NAME).status_code == 403
+    refused = acme.identify(voice_id, NAME)
+
+    assert refused.status_code == 403
+    assert MARKER not in refused.text
     assert identities(sessions, voice_id) == 0
 
 
