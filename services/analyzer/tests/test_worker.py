@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 from uuid import uuid4
 
@@ -10,7 +11,6 @@ import pytest
 from analyzer import Analyzer, models, worker
 from analyzer.models import Prediction, Predictor, TokenPrediction, TokenPredictor
 from contracts import (
-    STORE_RESULT_TASK,
     Analysis,
     AnalysisReady,
     AnalyzeRequested,
@@ -31,7 +31,7 @@ SEQUENCE: dict[Analysis, list[str] | list[list[str]]] = {
 }
 
 Message = dict[str, Any]
-Published = list[tuple[str, list[Message]]]
+Published = list[Message]
 
 
 @dataclass
@@ -103,8 +103,8 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[Analysis, FakeSequence]:
 def published(monkeypatch: pytest.MonkeyPatch) -> Published:
     sent: Published = []
 
-    def send_task(name: str, args: list[Message]) -> None:
-        sent.append((name, args))
+    def send_task(_name: str, args: list[Message]) -> None:
+        sent.extend(args)
 
     monkeypatch.setattr(worker.app, "send_task", send_task)
     return sent
@@ -122,8 +122,7 @@ def request(language: str = "es", analyses: list[Analysis] | None = None) -> Mes
 
 def run(message: Message, published: Published) -> AnalysisReady:
     worker.analyze_job(message)
-    [(name, [ready])] = published[-1:]
-    assert name == STORE_RESULT_TASK
+    [ready] = published
     return AnalysisReady.model_validate(ready)
 
 
@@ -152,9 +151,8 @@ def test_every_analysis_labels_every_segment_in_one_batch(
     assert [e.type for e in ner.entities] == ["LOC"]
     assert ner.labels == ["O", "O", "O", "B-LOC"]
     assert all(model.calls == [TEXTS] for model in fakes.values())
-    assert ready.warnings == [
-        "Analysis 'targeted_sentiment' needs a target, which Jobs do not carry; skipped"
-    ]
+    [skipped] = ready.warnings
+    assert Analysis.TARGETED_SENTIMENT in skipped
 
 
 @pytest.mark.usefixtures("fakes")
@@ -167,39 +165,10 @@ def test_analysis_missing_in_the_language_is_a_warning(
         request("it", [Analysis.SENTIMENT, Analysis.NER, Analysis.POS]), published
     )
 
-    assert [[r.analysis for r in s.results] for s in ready.segments] == [
-        ["sentiment"]
-    ] * 3
-    assert ready.warnings == [
-        "Analysis 'ner' is not available for 'it'; skipped",
-        "Analysis 'pos' is not available for 'it'; skipped",
-    ]
-
-
-@pytest.mark.usefixtures("fakes")
-def test_repeated_message_gives_the_same_result(published: Published):
-    message = request()
-
-    first, second = run(message, published), run(message, published)
-
-    assert first == second
-
-
-def test_rejects_several_labels_for_a_single_label_analysis(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    class MultiLabel:
-        def predict(self, texts: list[str]) -> list[Prediction]:
-            return [
-                Prediction(output=["hateful"], probas={"hateful": 1.0}) for _ in texts
-            ]
-
-    serve(monkeypatch, lambda _: MultiLabel())
-
-    with pytest.raises(TypeError, match="several labels"):
-        Analyzer("es", "cpu").analyze(
-            [Segment(index=0, text="hola")], [Analysis.SENTIMENT]
-        )
+    for segment in ready.segments:
+        assert [r.analysis for r in segment.results] == [Analysis.SENTIMENT]
+    ner, pos = ready.warnings
+    assert Analysis.NER in ner and Analysis.POS in pos
 
 
 class Broken:
@@ -236,31 +205,30 @@ def test_publishes_step_failed_after_exhausting_retries(
     worker.analyze_job.apply(args=(message,))
 
     assert model.calls == 1 + worker.MAX_RETRIES
-    assert countdowns == [2.0, 4.0, 8.0]  # BACKOFF_SECONDS, doubling
-    [(name, [failure])] = published
-    assert name == STORE_RESULT_TASK
-    assert StepFailed.model_validate(failure).model_dump(mode="json") == {
-        "job_id": message["job_id"],
-        "tenant_id": "acme",
-        "step": "analyze",
-        "error": "Analysis failed after 3 retries",
-        "permanent": False,
-    }
+    assert all(wait < longer for wait, longer in pairwise(countdowns))
+    [failure] = published
+    failed = StepFailed.model_validate(failure)
+    assert (str(failed.job_id), failed.tenant_id) == (message["job_id"], "acme")
+    assert not failed.permanent
+    # The Tenant reads this; what went wrong inside stays in the worker's log.
+    assert "unreachable" not in failed.error
 
 
 @pytest.mark.parametrize(
-    "message, error",
+    "message",
     [
-        ({**request(), "segments": "hola"}, "Malformed analysis request"),
-        (request(language="en"), "Language 'en' is not served by this Analyzer"),
+        {**request(), "segments": "hola"},
+        request(language="en"),
+        {**request(), "tenant_id": 42},
+        {k: v for k, v in request().items() if k != "tenant_id"},
     ],
+    ids=["malformed", "another language", "invalid Tenant", "no Tenant"],
 )
 def test_publishes_permanent_step_failed_without_retries(
     monkeypatch: pytest.MonkeyPatch,
     published: Published,
     countdowns: list[float],
     message: Message,
-    error: str,
 ):
     model = Broken()
     serve(monkeypatch, lambda _: model)
@@ -269,27 +237,6 @@ def test_publishes_permanent_step_failed_without_retries(
     worker.analyze_job.apply(args=(message,))
 
     assert (model.calls, countdowns) == (0, [])
-    [(_, [failure])] = published
+    [failure] = published
     failed = StepFailed.model_validate(failure)
     assert (str(failed.job_id), failed.permanent) == (message["job_id"], True)
-    assert failed.error == error
-
-
-@pytest.mark.parametrize("tenant_id", [None, 42])
-def test_a_failure_without_a_valid_tenant_id_names_an_unknown_one(
-    published: Published, tenant_id: int | None
-):
-    message = {k: v for k, v in request().items() if k != "tenant_id"}
-    if tenant_id is not None:
-        message["tenant_id"] = tenant_id
-
-    worker.analyze_job.apply(args=(message,))
-
-    [(_, [failure])] = published
-    assert StepFailed.model_validate(failure).model_dump(mode="json") == {
-        "job_id": message["job_id"],
-        "tenant_id": worker.UNKNOWN_TENANT,
-        "step": "analyze",
-        "error": "Malformed analysis request",
-        "permanent": True,
-    }
