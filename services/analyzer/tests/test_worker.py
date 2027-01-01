@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from itertools import pairwise
 from typing import Any
 from uuid import uuid4
 
@@ -19,6 +18,7 @@ from contracts import (
     PosResult,
     Segment,
     SequenceResult,
+    Step,
     StepFailed,
 )
 
@@ -165,10 +165,27 @@ def test_analysis_missing_in_the_language_is_a_warning(
         request("it", [Analysis.SENTIMENT, Analysis.NER, Analysis.POS]), published
     )
 
+    assert [s.index for s in ready.segments] == list(range(len(TEXTS)))
     for segment in ready.segments:
         assert [r.analysis for r in segment.results] == [Analysis.SENTIMENT]
-    ner, pos = ready.warnings
-    assert Analysis.NER in ner and Analysis.POS in pos
+    assert len(ready.warnings) == 2
+    for skipped in (Analysis.NER, Analysis.POS):
+        assert any(skipped in warning for warning in ready.warnings)
+
+
+def test_two_labels_from_a_model_that_should_give_one_fail_the_job(
+    published: Published, monkeypatch: pytest.MonkeyPatch
+):
+    class TwoLabels:
+        def predict(self, texts: list[str]) -> list[Prediction]:
+            return [Prediction(output=["POS", "NEG"], probas={}) for _ in texts]
+
+    serve(monkeypatch, lambda _: TwoLabels())
+
+    worker.analyze_job.apply(args=(request(analyses=[Analysis.SENTIMENT]),))
+
+    [failure] = published
+    StepFailed.model_validate(failure)
 
 
 class Broken:
@@ -204,23 +221,29 @@ def test_publishes_step_failed_after_exhausting_retries(
     # Eager: retries run inline, without the backoff.
     worker.analyze_job.apply(args=(message,))
 
-    assert model.calls == 1 + worker.MAX_RETRIES
-    assert all(wait < longer for wait, longer in pairwise(countdowns))
+    # Three retries, each after a longer wait (ADR-0010).
+    assert model.calls == 4
+    first, second, third = countdowns
+    assert 0 < first < second < third
     [failure] = published
     failed = StepFailed.model_validate(failure)
     assert (str(failed.job_id), failed.tenant_id) == (message["job_id"], "acme")
-    assert not failed.permanent
+    assert (failed.step, failed.permanent) == (Step.ANALYZE, False)
     # The Tenant reads this; what went wrong inside stays in the worker's log.
-    assert "unreachable" not in failed.error
+    assert failed.error and "unreachable" not in failed.error
+
+
+# An unknown field, whose name a validation error repeats.
+INTERNAL = "internal_detail"
 
 
 @pytest.mark.parametrize(
-    "message",
+    ("message", "tenant"),
     [
-        {**request(), "segments": "hola"},
-        request(language="en"),
-        {**request(), "tenant_id": 42},
-        {k: v for k, v in request().items() if k != "tenant_id"},
+        ({**request(), INTERNAL: 1}, "acme"),
+        (request(language="en"), "acme"),
+        ({**request(), "tenant_id": 42, INTERNAL: 1}, worker.UNKNOWN_TENANT),
+        ({"job_id": str(uuid4()), INTERNAL: 1}, worker.UNKNOWN_TENANT),
     ],
     ids=["malformed", "another language", "invalid Tenant", "no Tenant"],
 )
@@ -229,6 +252,7 @@ def test_publishes_permanent_step_failed_without_retries(
     published: Published,
     countdowns: list[float],
     message: Message,
+    tenant: str,
 ):
     model = Broken()
     serve(monkeypatch, lambda _: model)
@@ -239,4 +263,6 @@ def test_publishes_permanent_step_failed_without_retries(
     assert (model.calls, countdowns) == (0, [])
     [failure] = published
     failed = StepFailed.model_validate(failure)
-    assert (str(failed.job_id), failed.permanent) == (message["job_id"], True)
+    assert (str(failed.job_id), failed.tenant_id) == (message["job_id"], tenant)
+    assert (failed.step, failed.permanent) == (Step.ANALYZE, True)
+    assert failed.error and INTERNAL not in failed.error
