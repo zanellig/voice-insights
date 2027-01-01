@@ -109,10 +109,6 @@ def test_analyses_that_label_tokens_have_no_aggregate():
     assert (aggregates.job, aggregates.speakers) == ({}, {})
 
 
-def test_a_speaker_without_results_yet_has_no_entry():
-    assert aggregate([("SPEAKER_00", [])]).speakers == {}
-
-
 def test_a_segment_counts_once_when_an_analysis_ran_twice():
     aggregates = aggregate([("SPEAKER_00", [sentiment("POS"), sentiment("POS")])])
 

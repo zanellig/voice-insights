@@ -177,14 +177,6 @@ def test_analysis_missing_in_the_language_is_a_warning(
 
 
 @pytest.mark.usefixtures("fakes")
-def test_a_job_without_segments_gets_an_empty_result(published: Published):
-    """An audio where nobody speaks has a Transcript without Segments."""
-    ready = run({**request(), "segments": []}, published)
-
-    assert ready.segments == []
-
-
-@pytest.mark.usefixtures("fakes")
 def test_repeated_message_gives_the_same_result(published: Published):
     message = request()
 

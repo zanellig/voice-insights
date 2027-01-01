@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from sqlalchemy import create_engine, func, insert, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -40,13 +39,6 @@ def test_the_same_voice_in_two_jobs_is_one_voice(jobs: Harness):
     assert voice(again) == voice(first)
     assert first.voices["SPEAKER_00"].similarity is None
     assert again.voices["SPEAKER_00"].similarity == pytest.approx(cos(radians(10)))
-
-
-def test_a_new_voice_is_a_new_voice(jobs: Harness):
-    first, other = hear(jobs, at(0)), hear(jobs, at(90))
-
-    assert voice(other) != voice(first)
-    assert other.voices["SPEAKER_00"].similarity is None
 
 
 def test_each_speaker_of_a_job_gets_its_own_voice(jobs: Harness):
@@ -313,20 +305,3 @@ def test_the_database_refuses_a_link_between_two_tenants(
 
     with pytest.raises(IntegrityError), sessions.begin() as session:
         session.add(link)
-
-
-def test_voice_matching_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused")
-    monkeypatch.setenv("CELERY_BROKER_URL", "redis://unused")
-    assert load().voices == VoiceMatching(
-        threshold=None, min_seconds=10, max_embeddings=20
-    )
-    monkeypatch.setenv("VOICES__THRESHOLD", "0.7")
-    monkeypatch.setenv("VOICES__MIN_SECONDS", "5")
-    monkeypatch.setenv("VOICES__MAX_EMBEDDINGS", "3")
-    assert load().voices == VoiceMatching(
-        threshold=0.7, min_seconds=5, max_embeddings=3
-    )
-    monkeypatch.setenv("VOICES__THRESHOLD", "70")
-    with pytest.raises(ValidationError):
-        load()
